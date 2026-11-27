@@ -2286,9 +2286,18 @@ void daAlink_sight_c::draw() {
         // for mPos's world depth so the lock cursor plants on the locked
         // target (e.g. dominion-rod statue) instead of floating at screen
         // depth, and cancel the J2D ortho's HUD-depth shift.
+        //
+        // Single-pass stereo: both helpers return 0 (the cursor's position is
+        // shared by both eyes), and the same depth comes from drawing it under
+        // a stereo shift for mPos instead. mLockCursor.draw() draws right here
+        // (J2DScreen::draw on the current port, no projection load of its
+        // own), so the scope covers exactly this cursor and hands the port's
+        // HUD shift back for whatever is drawn after it.
         const f32 parallax = dusk::stereo::screen_parallax_x_for_world_pos(mPos);
         const f32 hudShift = dusk::stereo::hud_ortho_shift_x();
         mLockCursor.setPos(mProjMtx[0][3] + parallax + hudShift, mProjMtx[1][3]);
+        const dusk::stereo::ScopedStereoShift anchorShift(
+            dusk::stereo::stereo_shift_for_world_pos(mPos));
 #else
         mLockCursor.setPos(mProjMtx[0][3], mProjMtx[1][3]);
 #endif

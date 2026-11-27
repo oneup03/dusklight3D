@@ -447,8 +447,17 @@ void daBoomerang_sight_c::draw() {
             // Also re-add hud_ortho_shift_x() to cancel the HUD-depth shift
             // that mDoGph_Painter applies to the J2D ortho bounds (intended
             // for flat HUD elements, not world-anchored cursors).
+            //
+            // Single-pass stereo: both helpers return 0 (the pane translate is
+            // shared by both eyes), and this cursor draws under a stereo shift
+            // for m_pos[i] instead. screen->draw() below is the real draw (on
+            // the current port, no projection load of its own); the scope ends
+            // with this iteration, so each cursor gets its own depth and the
+            // port's HUD shift is back for whatever follows.
             const f32 parallax = dusk::stereo::screen_parallax_x_for_world_pos(m_pos[i]);
             const f32 hudShift = dusk::stereo::hud_ortho_shift_x();
+            const dusk::stereo::ScopedStereoShift anchorShift(
+                dusk::stereo::stereo_shift_for_world_pos(m_pos[i]));
 #else
             constexpr f32 parallax = 0.0f;
             constexpr f32 hudShift = 0.0f;

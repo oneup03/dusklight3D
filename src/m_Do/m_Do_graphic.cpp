@@ -2220,6 +2220,9 @@ int mDoGph_Painter() {
         // Shift the 2D ortho bounds horizontally per eye when stereo + HUD
         // depth are active so hearts, rupees, button hints and the mini-map
         // get a fixed parallax depth (positive = pushed into the screen).
+        // In single-pass stereo this is 0 -- the bounds are shared by both
+        // eyes -- and the same depth rides on the port as a stereo shift
+        // instead (setStereoShiftX below, re-applied by every setPort()).
         const f32 hudShift = dusk::stereo::hud_ortho_shift_x();
 #else
         constexpr f32 hudShift = 0.0f;
@@ -2227,6 +2230,10 @@ int mDoGph_Painter() {
         ortho.setOrtho(mDoGph_gInf_c::getMinXF() + hudShift, mDoGph_gInf_c::getMinYF(),
                        mDoGph_gInf_c::getWidthF(), mDoGph_gInf_c::getHeightF(),
                        -1.0f, 1.0f);
+#if TARGET_PC
+        // After setOrtho, which clears it. 0 outside single-pass.
+        ortho.setStereoShiftX(dusk::stereo::hud_stereo_shift());
+#endif
     }
     ortho.setPort();
 
@@ -2775,7 +2782,7 @@ int mDoGph_Painter() {
     {
 #if TARGET_PC
         // Per-eye HUD parallax shift -- see the earlier setOrtho in this file
-        // for the rationale.
+        // for the rationale (and for the single-pass stereo-shift form).
         const f32 hudShift = dusk::stereo::hud_ortho_shift_x();
 #else
         constexpr f32 hudShift = 0.0f;
@@ -2783,6 +2790,9 @@ int mDoGph_Painter() {
         ortho.setOrtho(mDoGph_gInf_c::getMinXF() + hudShift, mDoGph_gInf_c::getMinYF(),
                        mDoGph_gInf_c::getWidthF(), mDoGph_gInf_c::getHeightF(),
                        100000.0f, -100000.0f);
+#if TARGET_PC
+        ortho.setStereoShiftX(dusk::stereo::hud_stereo_shift());
+#endif
     }
     ortho.setPort();
 

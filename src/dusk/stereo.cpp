@@ -3,6 +3,8 @@
 #include "dusk/logging.h"
 #include "dusk/settings.h"
 
+#include "JSystem/J2DGraph/J2DOrthoGraph.h"
+#include "SSystem/SComponent/c_counter.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_msg_object.h"
 #include "d/actor/d_a_alink.h"
@@ -13,10 +15,13 @@
 #include "mtx.h"
 
 #include <aurora/gfx.hpp>
+#include <dolphin/gx/GXAurora.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace dusk::stereo {
@@ -49,6 +54,29 @@ AuroraEye s_current_eye = AURORA_EYE_LEFT;
 // previous frame. Code there runs exactly once per frame and so must always be
 // allowed to advance its state.
 bool s_in_eye_loop = false;
+
+// True only between push_single_pass and pop_single_pass. Deliberately a
+// separate flag from s_in_eye_loop: the single-pass painter runs once, so every
+// "is this the first / is there another eye" question must answer as it does
+// outside the loop, while every per-eye helper must answer 0.
+bool s_single_pass = false;
+
+// What push_single_pass tagged, for pop_single_pass to undo. Kept apart from
+// s_saved so center_camera_eye keeps falling through to the live (= centre)
+// camera in single-pass.
+struct SinglePassSavedCamera {
+    bool valid;
+    f32 projM02;
+};
+SinglePassSavedCamera s_single_pass_saved[kMaxCameras]{};
+
+// The separation / convergence the tag encodes this frame -- what Aurora turns
+// into the world shift (a = separation, b = -separation * convergence).
+// stereo_shift_for_world_pos derives from these rather than re-reading the
+// settings, so an anchored 2D element agrees with the world by construction;
+// 0 separation means "not tagged", i.e. no world shift either.
+f32 s_single_pass_separation = 0.0f;
+f32 s_single_pass_convergence = 0.0f;
 
 // Null-safe wrapper for dMsgObject_isTalkNowCheck(). The inline ultimately
 // derefs dMsgObject_c::mpRenProc, which is NULL between scenes (set by
@@ -487,6 +515,12 @@ f32 current_separation() {
 }
 
 f32 current_eye_offset_x() {
+    // Single-pass never translates the view: both eyes share the centre
+    // camera, and the eye offset exists only as the convergence term of the
+    // stereo shift Aurora applies after the fact.
+    if (s_single_pass) {
+        return 0.0f;
+    }
     const f32 separation = current_separation();
     if (separation <= 0.0f) {
         return 0.0f;
@@ -507,6 +541,12 @@ f32 current_eye_offset_x() {
 }
 
 f32 current_projection_shear_x() {
+    // The single-pass camera projection carries the RIGHT eye's shear, but as
+    // a tag Aurora strips before rendering both eyes; a consumer copying it
+    // into a texgen would bake one eye's correction into a draw both replay.
+    if (s_single_pass) {
+        return 0.0f;
+    }
     const f32 separation = current_separation();
     if (separation <= 0.0f) {
         return 0.0f;
@@ -523,12 +563,26 @@ bool active() {
 
 bool is_first_eye_of_frame() {
     // Outside the eye loop there is no second eye to be distinct from, so the
-    // answer is yes -- that code path runs once per frame either way.
-    return !active() || !s_in_eye_loop || s_current_eye == AURORA_EYE_LEFT;
+    // answer is yes -- that code path runs once per frame either way. The same
+    // holds inside a single-pass painter run: it is the frame's only one.
+    return !active() || s_single_pass || !s_in_eye_loop || s_current_eye == AURORA_EYE_LEFT;
+}
+
+bool is_last_eye_of_frame() {
+    // Mirror image of is_first_eye_of_frame. Single-pass is both first and
+    // last; aurora_get_active_eye() can't answer this there, since it reads
+    // LEFT for the whole of a replay frame.
+    return !active() || s_single_pass || !s_in_eye_loop || s_current_eye == AURORA_EYE_RIGHT;
 }
 
 bool in_eye_loop() {
+    // s_in_eye_loop is only ever set by push_eye_offset, so this is false in
+    // single-pass by construction. See the header for why that is the answer.
     return s_in_eye_loop;
+}
+
+bool single_pass() {
+    return s_single_pass;
 }
 
 bool should_advance_draw_state() {
@@ -640,6 +694,12 @@ void apply_config_from_settings() {
             std::clamp(getSettings().game.stereoSrCrosstalkStrength.getValue(), 0.0f, 3.0f),
         .srWeaveContrast =
             std::clamp(getSettings().game.stereoSrWeaveContrast.getValue(), 0.5f, 1.0f),
+        // Aurora latches this at the NEXT frame boundary (and only with a mode
+        // other than Off), so it takes effect one frame late. The game side
+        // follows the latch -- cAPIGph_Painter picks its path from
+        // aurora_stereo_single_pass_active(), not from this setting -- so the
+        // two never disagree about which kind of frame is being recorded.
+        .singlePass = getSettings().game.stereoSinglePass.getValue(),
     };
     aurora_set_stereo_config(&cfg);
 }
@@ -771,7 +831,119 @@ void push_eye_offset(AuroraEye eye) {
     }
 }
 
+void push_single_pass() {
+    s_single_pass = true;
+    // Leave the eye state reading RIGHT, exactly as the two-pass loop leaves it
+    // after its last eye. In a replay frame the right eye is still the one the
+    // frame ends on -- Aurora takes the depth snapshot auto-convergence reads
+    // from the RIGHT eye's depth buffer, as in two-pass -- and anything reading
+    // s_current_eye outside the painter (between frames, in the actor draw
+    // phase) then sees the same value whichever path the last frame took.
+    // Nothing inside the bracket may key off it: every per-eye helper returns
+    // early on s_single_pass instead.
+    s_current_eye = AURORA_EYE_RIGHT;
+    s_single_pass_separation = 0.0f;
+    s_single_pass_convergence = 0.0f;
+    for (auto& saved : s_single_pass_saved) {
+        saved.valid = false;
+    }
+
+    // Same early-outs as push_eye_offset, and for the same reason: no tag
+    // means Aurora sees a plain projection, applies no world shift, and both
+    // eyes render identically -- which is what two-pass produces in exactly
+    // these cases too.
+    const f32 separation = current_separation();
+    if (separation <= 0.0f) {
+        return;
+    }
+    const f32 convergence = effective_convergence();
+    if (convergence <= 0.0001f) {
+        return;
+    }
+
+    bool tagged = false;
+    for (int i = 0; i < kMaxCameras; ++i) {
+        camera_process_class* camera = dComIfGp_getCamera(i);
+        if (camera == nullptr) {
+            continue;
+        }
+        auto& view = camera->view;
+        if (view.projMtx[0][0] <= 0.0001f) {
+            continue;
+        }
+
+        // Tag the projection with the RIGHT eye's shear, -sign * separation
+        // with sign = +1 -- the very delta push_eye_offset(RIGHT) adds. A
+        // perspective GXSetProjection whose [0][2] is non-zero is how Aurora
+        // recognises the camera in a replay frame: it takes
+        //     wScale = -[0][2] = separation,  offset = -wScale * convergence
+        // (convergence from the config apply_config_from_settings pushed this
+        // frame, i.e. this same effective_convergence()) and renders with the
+        // term zeroed, giving each eye clip.x += eye * separation * (clip.w -
+        // convergence) -- the two-pass translate + shear exactly.
+        //
+        // That is the ONLY camera state touched. viewMtx, invViewMtx,
+        // projViewMtx and lookat stay at the centre camera on purpose: CPU-side
+        // consumers (mDoLib_project, culling, reflections, audio) must see one
+        // camera, because there is only one painter run to serve both eyes.
+        // Note projViewMtx is deliberately NOT recomputed from the tagged
+        // projMtx, so it does not carry the tag either.
+        //
+        // ASSUMES the untagged [0][2] is 0, which C_MTXPerspective guarantees
+        // for every camera this port builds (setWideZoomProjection is a no-op
+        // on PC). Aurora reads the whole term as the tag.
+        s_single_pass_saved[i].projM02 = view.projMtx[0][2];
+        s_single_pass_saved[i].valid = true;
+        view.projMtx[0][2] += -separation;
+        tagged = true;
+    }
+
+    if (tagged) {
+        s_single_pass_separation = separation;
+        s_single_pass_convergence = convergence;
+    }
+}
+
+void pop_single_pass() {
+    for (int i = 0; i < kMaxCameras; ++i) {
+        if (!s_single_pass_saved[i].valid) {
+            continue;
+        }
+        camera_process_class* camera = dComIfGp_getCamera(i);
+        if (camera != nullptr) {
+            camera->view.projMtx[0][2] = s_single_pass_saved[i].projM02;
+        }
+        s_single_pass_saved[i].valid = false;
+    }
+    s_single_pass_separation = 0.0f;
+    s_single_pass_convergence = 0.0f;
+    s_single_pass = false;
+    // s_current_eye intentionally stays RIGHT -- see push_single_pass.
+}
+
+ScopedStereoShift::ScopedStereoShift(f32 offset) {
+    if (!s_single_pass) {
+        return;
+    }
+    GXGetStereoShift(&m_savedWScale, &m_savedOffset);
+    // wScale 0: every element this is used for is 2D, drawn orthographically
+    // (clip.w == 1), so the whole shift is the constant term.
+    GXSetStereoShift(0.0f, offset);
+    m_active = true;
+}
+
+ScopedStereoShift::~ScopedStereoShift() {
+    if (m_active) {
+        GXSetStereoShift(m_savedWScale, m_savedOffset);
+    }
+}
+
 f32 refraction_skew_correction_x(f32 srt_z_view) {
+    // One eye's skew baked into a particle both eyes replay would be wrong for
+    // the other; per-eye texgen correction in single-pass is a renderer job.
+    if (s_single_pass) {
+        return 0.0f;
+    }
     const f32 separation = current_separation();
     if (separation <= 0.0f) {
         return 0.0f;
@@ -789,7 +961,12 @@ f32 refraction_skew_correction_x(f32 srt_z_view) {
     return -sign * separation * tanHalfH * srt_z_view;
 }
 
-f32 hud_ortho_shift_x() {
+namespace {
+
+// hud_ortho_shift_x's math for an explicit eye, so hud_stereo_shift can ask it
+// for the RIGHT eye in single-pass without the sign convention living in two
+// places. eye_sign: -1 = left, +1 = right (matches current_eye_offset_x).
+f32 hud_ortho_shift_x_for_eye(f32 eye_sign) {
     if (!active()) {
         return 0.0f;
     }
@@ -797,8 +974,6 @@ f32 hud_ortho_shift_x() {
     if (hudDepth == 0.0f) {
         return 0.0f;
     }
-    // Eye sign: -1 = left, +1 = right (matches current_eye_offset_x convention).
-    const f32 eye_sign = (s_current_eye == AURORA_EYE_RIGHT) ? 1.0f : -1.0f;
     const f32 viewport_width = mDoGph_gInf_c::getWidthF();
     // 1 slider unit = 0.1% of viewport width per eye. Increasing the ortho's
     // left bound shifts the rendered content LEFT on screen.
@@ -814,7 +989,126 @@ f32 hud_ortho_shift_x() {
     return -eye_sign * shift_pixels;
 }
 
+} // namespace
+
+f32 hud_ortho_shift_x() {
+    // Single-pass shares the ortho bounds between the eyes; the HUD depth goes
+    // through hud_stereo_shift there instead.
+    if (s_single_pass) {
+        return 0.0f;
+    }
+    // Eye sign: -1 = left, +1 = right (matches current_eye_offset_x convention).
+    const f32 eye_sign = (s_current_eye == AURORA_EYE_RIGHT) ? 1.0f : -1.0f;
+    return hud_ortho_shift_x_for_eye(eye_sign);
+}
+
+f32 hud_stereo_shift() {
+    if (!s_single_pass) {
+        return 0.0f;
+    }
+    // Derivation. C_MTXOrtho maps x to NDC as 2/(r-l) * x - (r+l)/(r-l), so
+    // adding the same s to BOTH bounds (which is what the two-pass setOrtho
+    // sites do with s = hud_ortho_shift_x()) leaves the scale alone and moves
+    // every vertex by
+    //     dNDC = -2 s / (r - l),
+    // and at those sites r - l is the width argument, mDoGph_gInf_c::getWidthF()
+    // -- the same width hud_ortho_shift_x scales by. For the right eye
+    //     s_R = -(+1) * hudDepth * 0.001 * width
+    //  => dNDC_R = +2 * hudDepth * 0.001,
+    // independent of the width. The stereo shift moves the right eye by
+    // +offset at clip.w == 1 (and the left by -offset), so offset = dNDC_R.
+    //
+    // Sign check: positive hudDepth must sit BEHIND the screen, i.e. uncrossed
+    // disparity, i.e. the right eye's copy to the RIGHT of the left eye's --
+    // +offset for the right eye, -offset for the left. Correct. Computed from
+    // hud_ortho_shift_x's own math rather than restated, so the slider's sign
+    // convention still lives in exactly one place.
+    const f32 width = mDoGph_gInf_c::getWidthF();
+    if (!(width > 0.0f)) {
+        return 0.0f;
+    }
+    return -2.0f * hud_ortho_shift_x_for_eye(1.0f) / width;
+}
+
+void diag_log_2d_projection(const char* tag, const void* key) {
+    if (!active()) {
+        return;
+    }
+    auto* port = static_cast<J2DOrthoGraph*>(dComIfGp_getCurrentGrafPort());
+    if (port == nullptr) {
+        return;
+    }
+    // GXGetProjectionv reads Aurora's client-side cache, so it reflects every
+    // GXSetProjection the game thread has issued so far, in order.
+    f32 proj[7];
+    GXGetProjectionv(proj);
+    const bool ortho = proj[0] != 0.0f;
+    const f32 actual = proj[2];
+    const JGeometry::TBox2<f32>* box = port->getOrtho();
+    const f32 l = box->i.x;
+    const f32 r = box->f.x;
+    const f32 expected = (r != l) ? -(r + l) / (r - l) : 0.0f;
+
+    // Single-pass keeps the bounds unshifted and carries the HUD depth as a
+    // stereo shift the port re-applies after its own projection load, so a
+    // replaced projection shows up there (reset to 0) as well as in the x-term.
+    const bool singlePass = s_single_pass;
+    f32 shiftWScale = 0.0f;
+    f32 shiftOffset = 0.0f;
+    f32 expectedOffset = 0.0f;
+    if (singlePass) {
+        GXGetStereoShift(&shiftWScale, &shiftOffset);
+        expectedOffset = port->getStereoShiftX();
+    }
+
+    struct Logged {
+        bool ortho;
+        int actual;
+        int expected;
+        int shiftWScale;
+        int shiftOffset;
+        int expectedOffset;
+    };
+    static std::map<std::pair<const void*, int>, Logged> s_last;
+    const auto quantize = [](f32 v) { return static_cast<int>(std::lround(v * 10000.0f)); };
+    const Logged now{ortho, quantize(actual), quantize(expected), quantize(shiftWScale),
+        quantize(shiftOffset), quantize(expectedOffset)};
+    // Eye key 2 = the single-pass run, so it never aliases a two-pass eye.
+    const int eyeKey = singlePass ? 2 : static_cast<int>(s_current_eye);
+    auto [it, inserted] = s_last.try_emplace({key, eyeKey}, now);
+    if (!inserted && it->second.ortho == now.ortho && it->second.actual == now.actual &&
+        it->second.expected == now.expected && it->second.shiftWScale == now.shiftWScale &&
+        it->second.shiftOffset == now.shiftOffset &&
+        it->second.expectedOffset == now.expectedOffset)
+    {
+        return;
+    }
+    it->second = now;
+    const bool match = ortho && now.actual == now.expected &&
+                       (!singlePass || (now.shiftWScale == 0 && now.shiftOffset == now.expectedOffset));
+    if (singlePass) {
+        DuskLog.warn("[stereo-diag] frame {} {} {} eye S: GX projection {} x-term {:.4f}, current "
+                     "port expects {:.4f} (port left {:.1f}); stereo shift ({:.4f}, {:.4f}), port "
+                     "expects (0, {:.4f}){}",
+                     g_Counter.mCounter0, tag, key, ortho ? "ortho" : "PERSPECTIVE", actual,
+                     expected, l, shiftWScale, shiftOffset, expectedOffset,
+                     match ? "" : "  <-- MISMATCH");
+        return;
+    }
+    DuskLog.warn("[stereo-diag] frame {} {} {} eye {}: GX projection {} x-term {:.4f}, current port "
+                 "expects {:.4f} (port left {:.1f}, HUD shift {:.2f}px){}",
+                 g_Counter.mCounter0, tag, key, s_current_eye == AURORA_EYE_RIGHT ? "R" : "L",
+                 ortho ? "ortho" : "PERSPECTIVE", actual, expected, l, hud_ortho_shift_x(),
+                 match ? "" : "  <-- MISMATCH");
+}
+
 f32 screen_parallax_x_for_world_pos(const cXyz& world_pos) {
+    // Single-pass: the element's position is shared by both eyes, so nothing
+    // per-eye may be baked into it. Its depth comes from drawing it under
+    // ScopedStereoShift(stereo_shift_for_world_pos(pos)) instead.
+    if (s_single_pass) {
+        return 0.0f;
+    }
     const f32 separation = current_separation();
     if (separation <= 0.0f) {
         return 0.0f;
@@ -847,6 +1141,49 @@ f32 screen_parallax_x_for_world_pos(const cXyz& world_pos) {
     const f32 viewport_width = mDoGph_gInf_c::getWidthF();
     const f32 delta_ndc = sign * separation * (convergence / z_view + 1.0f);
     return delta_ndc * viewport_width * 0.5f;
+}
+
+f32 stereo_shift_for_world_pos(const cXyz& world_pos) {
+    // Separation / convergence as TAGGED this frame, not re-read from the
+    // settings: this has to equal what Aurora gives the world at this depth,
+    // and an untagged frame (separation 0) has no world shift to match.
+    if (!s_single_pass || s_single_pass_separation <= 0.0f) {
+        return 0.0f;
+    }
+    const camera_process_class* camera = dComIfGp_getCamera(0);
+    if (camera == nullptr) {
+        return 0.0f;
+    }
+    const auto& view = camera->view;
+
+    // Depth through the CENTRE view. In single-pass the view matrix is never
+    // translated, so this is the centre view by construction -- and only row
+    // 2 matters anyway, which no eye offset touches.
+    const f32 z_view = view.viewMtx[2][0] * world_pos.x +
+                       view.viewMtx[2][1] * world_pos.y +
+                       view.viewMtx[2][2] * world_pos.z +
+                       view.viewMtx[2][3];
+    if (z_view > -0.001f) {
+        return 0.0f; // behind / at camera plane: screen depth, as in two-pass
+    }
+
+    // What the world gets. The tag makes Aurora shift each vertex by
+    //     eye * (wScale * clip.w + offset),  wScale = separation,
+    //                                         offset = -separation * convergence
+    // and clip.w = depth = -z_view for the C_MTXPerspective camera, so the
+    // RIGHT eye's NDC shift at this depth is
+    //     (separation * depth - separation * convergence) / depth
+    //   = separation * (1 - convergence / depth)
+    //   = separation * (1 + convergence / z_view).
+    // Drawn orthographically (clip.w == 1) a 2D element needs exactly this as
+    // its constant offset. Cross-check: it is screen_parallax_x_for_world_pos's
+    // delta_ndc for sign = +1 term for term, which two-pass turns into pixels
+    // and drags back to NDC through the HUD ortho -- 2 * pixels / width with
+    // the HUD shift cancelled -- so both modes put the element at the same
+    // depth. At depth == convergence it is 0 (screen plane); nearer goes
+    // negative, i.e. the right eye's copy moves LEFT: crossed, in front of the
+    // screen, as the world does.
+    return s_single_pass_separation * (1.0f + s_single_pass_convergence / z_view);
 }
 
 void auto_convergence_tick() {

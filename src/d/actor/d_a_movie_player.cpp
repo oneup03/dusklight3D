@@ -4270,11 +4270,13 @@ static void daMP_ActivePlayer_Draw() {
         daMP_videoInfo.ySize);
 #endif
 #if TARGET_PC
-    // In stereo mode, the painter runs once per eye. DrawDone frees the YUV
-    // texture buffers, so calling it after the left-eye draw leaves the
+    // In two-pass stereo, the painter runs once per eye. DrawDone frees the
+    // YUV texture buffers, so calling it after the left-eye draw leaves the
     // right-eye draw with nothing to display. Defer the release until the
-    // right-eye pass completes.
-    if (!dusk::stereo::active() || aurora_get_active_eye() == AURORA_EYE_RIGHT) {
+    // frame's last painter run -- the right eye in two-pass, the only run in
+    // single-pass (where aurora_get_active_eye() reads LEFT all frame, so it
+    // can't be asked).
+    if (dusk::stereo::is_last_eye_of_frame()) {
         daMP_THPPlayerDrawDone();
     }
 #else

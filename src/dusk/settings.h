@@ -316,6 +316,13 @@ struct UserSettings {
         // per-frame EMA rate applied in 1/convergence space.
         ConfigVar<bool> stereoAutoConvergence;
         ConfigVar<float> stereoAutoConvTarget;
+        // EXPERIMENTAL single-pass stereo ("record once, replay per eye"): the
+        // painter runs once with the centre camera and Aurora re-renders every
+        // EFB pass for the second eye with a per-eye clip-space shift. Off =
+        // the classic two-pass painter loop. Read only through
+        // aurora_stereo_single_pass_active(), never directly, when choosing
+        // the painter path -- see cAPIGph_Painter.
+        ConfigVar<bool> stereoSinglePass;
 
         // Audio
         ConfigVar<bool> noLowHpSound;

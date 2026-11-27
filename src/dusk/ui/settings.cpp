@@ -1073,6 +1073,15 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                             " keeps the screen plane closer to you; higher allows more pop-out."
                             " Only used when Auto Convergence is on. Default 3.0%.",
             });
+        config_bool_select(leftPane, rightPane, getSettings().game.stereoSinglePass,
+            {
+                .key = "Single-Pass Stereo (Experimental)",
+                .helpText = "Renders the scene once and replays it for both eyes, instead of"
+                            " running the whole renderer a second time for the right eye. This"
+                            " cuts CPU cost. Experimental: some water reflections sit at the"
+                            " water's surface instead of at mirror depth in this mode. Takes"
+                            " effect on the next frame.",
+            });
     });
 
     add_tab("Input", [this](Rml::Element* content) {

@@ -32,6 +32,26 @@ void cAPIGph_Painter() {
         // would leave those fixes reading a stale offset the moment the camera
         // zooms or a close-up engages.
         dusk::stereo::apply_config_from_settings();
+        // EXPERIMENTAL single-pass ("record once, replay per eye"): run the
+        // painter ONCE with the centre camera and let Aurora render every EFB
+        // pass for both eyes, shifting each draw in clip space -- see the
+        // single-pass block in dusk/stereo.h.
+        //
+        // The path comes from Aurora's per-frame latch, NOT from the setting.
+        // The config just pushed only takes effect at the next frame
+        // boundary, so the setting runs a frame ahead of what Aurora is
+        // recording; following the latch keeps the two sides agreeing on
+        // which kind of frame this is.
+        //
+        // No light-baseline save/restore and no eye switching: there is no
+        // second painter run to protect, and aurora_set_active_eye(RIGHT) is
+        // ignored in a replay frame anyway.
+        if (aurora_stereo_single_pass_active()) {
+            dusk::stereo::push_single_pass();
+            g_cAPI_Interface.painterMtd();
+            dusk::stereo::pop_single_pass();
+            return;
+        }
         // Capture the frame's global light state before either eye runs. The
         // per-frame setup that establishes it happens outside this loop, while
         // draw-time code (grass, flowers, particles) rewrites it mid-pass and

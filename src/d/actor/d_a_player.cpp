@@ -428,11 +428,19 @@ void daPy_sightPacket_c::draw() {
     // floating at screen depth. Also re-add hud_ortho_shift_x() to cancel
     // the J2D ortho's HUD-depth shift that would otherwise drag the reticle
     // off-target.
+    //
+    // Single-pass stereo: both helpers return 0 (this matrix is shared by both
+    // eyes) and the reticle draws under a stereo shift for mPos instead. The
+    // draw is the GXBegin/GXEnd strip below, issued right here with no
+    // projection load, so the scope -- to the end of this function -- covers
+    // just the reticle and restores the port's HUD shift afterwards.
     Mtx adjustedProjMtx;
     mDoMtx_copy(mProjMtx, adjustedProjMtx);
     adjustedProjMtx[0][3] += dusk::stereo::screen_parallax_x_for_world_pos(mPos);
     adjustedProjMtx[0][3] += dusk::stereo::hud_ortho_shift_x();
     GXLoadPosMtxImm(adjustedProjMtx, GX_PNMTX0);
+    const dusk::stereo::ScopedStereoShift anchorShift(
+        dusk::stereo::stereo_shift_for_world_pos(mPos));
 #else
     GXLoadPosMtxImm(mProjMtx, GX_PNMTX0);
 #endif

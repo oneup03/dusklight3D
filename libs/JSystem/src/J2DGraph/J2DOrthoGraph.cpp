@@ -2,6 +2,9 @@
 
 #include "JSystem/J2DGraph/J2DOrthoGraph.h"
 #include <gx.h>
+#if TARGET_PC
+#include <dolphin/gx/GXAurora.h>
+#endif
 
 J2DOrthoGraph::J2DOrthoGraph() : J2DGrafContext(0, 0, 0, 0) {
     this->setLookat();
@@ -19,12 +22,26 @@ void J2DOrthoGraph::setPort() {
     this->J2DGrafContext::setPort();
     C_MTXOrtho(mMtx44, mOrtho.i.y, mOrtho.f.y, mOrtho.i.x, mOrtho.f.x, mNear, mFar);
     GXSetProjection(mMtx44, GX_ORTHOGRAPHIC);
+#if TARGET_PC
+    // After the projection load, which resets the stereo shift: J2D draws
+    // never load a projection of their own, so everything drawn through this
+    // port until the next projection load inherits it -- the same reach the
+    // shifted bounds have in two-pass. Skipped at 0 so ports that never carry
+    // one (every port outside a single-pass frame) issue nothing new.
+    if (mStereoShiftX != 0.0f) {
+        GXSetStereoShift(0.0f, mStereoShiftX);
+    }
+#endif
 }
 
 void J2DOrthoGraph::setOrtho(JGeometry::TBox2<f32> const& bounds, f32 far, f32 near) {
     mOrtho = bounds;
     mNear = -near;
     mFar = -far;
+#if TARGET_PC
+    // New bounds, no HUD shift unless the caller re-adds it (see the header).
+    mStereoShiftX = 0.0f;
+#endif
 }
 
 void J2DOrthoGraph::setLookat() {

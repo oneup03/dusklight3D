@@ -52,7 +52,8 @@ namespace dusk::stereo {
 bool active();
 
 // True when this is the "first" (or only) eye of the per-eye render loop
-// this frame -- LEFT in stereo mode, always true in mono. cAPIGph_Painter
+// this frame -- LEFT in two-pass stereo, always true in mono and in a
+// single-pass frame (the painter runs once). cAPIGph_Painter
 // invokes the shared per-eye draw entry point (mDoGph_Painter, which is
 // where painterMtd/g_imguiConsole's PreDraw/PostDraw live) once per eye when
 // stereo is active. Any once-per-frame logic hosted inside that shared
@@ -89,6 +90,101 @@ void apply_config_from_settings();
 void push_eye_offset(AuroraEye eye);
 void pop_eye_offset();
 
+// -----------------------------------------------------------------------------
+// EXPERIMENTAL single-pass stereo ("record once, replay per eye")
+// -----------------------------------------------------------------------------
+// In a replay frame (aurora_stereo_single_pass_active(), latched by Aurora at
+// the frame boundary -- cAPIGph_Painter chooses its path from that, never from
+// the setting, so the two sides always agree) the painter runs ONCE with the
+// centre camera, and Aurora renders every EFB draw twice at encode time with
+//
+//     clip.x += eye * (wScale * clip.w + offset),   eye = -1 left, +1 right
+//
+// i.e. (wScale, offset) is the RIGHT eye's shift. For the world that is
+// (separation, -separation * convergence), which is exactly the two-pass
+// translate + shear, clip.x += dir * separation * (clip.w - convergence).
+//
+// The world shift is not set explicitly. push_single_pass TAGS the camera
+// projection with the right eye's shear (projMtx[0][2] -= separation) and
+// leaves everything else -- viewMtx, invViewMtx, projViewMtx, lookat -- at the
+// centre camera, so CPU-side consumers see one camera. Aurora recognises a
+// perspective GXSetProjection with a non-zero [0][2] as that tag, derives the
+// world shift from it and the pushed convergence, and renders with [0][2]
+// zeroed. Every OTHER projection load resets the shift to (0, 0). The stereo
+// shift therefore follows the provenance of the camera projection exactly as
+// the shear does in two-pass: whatever loads the camera projection is world
+// geometry, whatever loads its own (shadow maps, 2D, post effects) is flat.
+//
+// What two-pass bakes into per-eye CPU state has to be re-expressed as a
+// stereo shift on the draws that need it, since both eyes now share one set of
+// matrices and positions: the J2D HUD depth (hud_stereo_shift, carried by the
+// painter's J2DOrthoGraph and re-applied on every setPort) and world-anchored
+// 2D elements (stereo_shift_for_world_pos under a ScopedStereoShift). Every
+// helper that returns a PER-EYE value -- the eye offset, the shear, the
+// refraction skew, hud_ortho_shift_x, screen_parallax_x_for_world_pos --
+// returns 0 while single_pass() is true, because its callers add it to
+// matrices or positions that both eyes now share.
+//
+// Not yet per-eye correct in this mode: screen-space texgens that sample EFB
+// copies (refraction particles, ViewProjmap effects). Their per-eye correction
+// was CPU-side and can't be baked into a draw both eyes replay.
+// -----------------------------------------------------------------------------
+
+// Bracket the single painter run of a replay frame. Tags camera 0's projection
+// as described above (same early-outs as push_eye_offset: no tag for a zero
+// separation, a degenerate convergence or a bad projMtx[0][0], which renders
+// both eyes identically, as two-pass does in those cases). pop restores it.
+void push_single_pass();
+void pop_single_pass();
+
+// True only between push_single_pass and pop_single_pass.
+bool single_pass();
+
+// The right eye's NDC x shift for the in-game HUD in a single-pass frame: the
+// same depth hud_ortho_shift_x expresses through the J2D ortho bounds in
+// two-pass, expressed instead as a stereo-shift offset (wScale 0 -- the HUD is
+// orthographic, clip.w == 1). Set on the painter's J2DOrthoGraph via
+// setStereoShiftX, which re-applies it after every GXSetProjection that port
+// issues. 0 outside single-pass, so the call sites can be unconditional.
+f32 hud_stereo_shift();
+
+// The right eye's NDC x shift for a world point in a single-pass frame:
+// separation * (1 - convergence / depth), with depth taken through the centre
+// view -- exactly what the world shift gives geometry at that depth, so a 2D
+// element drawn under it sits on its world point. This is the single-pass
+// counterpart of screen_parallax_x_for_world_pos (that one in pixels, per eye,
+// in the compositor sign convention; this one in NDC for the RIGHT eye, which
+// is the stereo-shift convention -- they agree: 2 * pixels / viewport_width for
+// the right eye equals this). 0 outside single-pass, for a point behind the
+// camera, or when the camera projection was not tagged this frame.
+f32 stereo_shift_for_world_pos(const cXyz& world_pos);
+
+// Scoped (0, offset) stereo-shift override for ONE draw in a single-pass frame:
+// saves the current shift with GXGetStereoShift, sets the override, and puts
+// the saved one back on destruction, so whatever is drawn next (typically more
+// HUD under the port's hud_stereo_shift) is unaffected. A no-op outside
+// single-pass. Only scope draws that do not load a projection themselves: a
+// GXSetProjection inside would reset the shift, and the restore would then
+// re-apply a stale one.
+class ScopedStereoShift {
+public:
+    explicit ScopedStereoShift(f32 offset);
+    ~ScopedStereoShift();
+    ScopedStereoShift(const ScopedStereoShift&) = delete;
+    ScopedStereoShift& operator=(const ScopedStereoShift&) = delete;
+
+private:
+    bool m_active = false;
+    f32 m_savedWScale = 0.0f;
+    f32 m_savedOffset = 0.0f;
+};
+
+// True on the frame's LAST (or only) painter run: RIGHT in the two-pass loop,
+// always in a single-pass frame (the painter runs once) and in mono. For
+// once-per-frame work that must wait until every eye has consumed something --
+// the movie player's DrawDone frees the frame the draws read from.
+bool is_last_eye_of_frame();
+
 // The user's clip-space separation for this frame: total background disparity
 // as a fraction of screen width. 0 when stereo is off. Unlike the old
 // world-unit separation this carries NO scales -- close-up comfort is expressed
@@ -106,7 +202,8 @@ f32 current_separation();
 // FoV)). It therefore changes whenever the camera zooms or the close-up
 // convergence pull-in engages -- do not cache it across frames or treat it as
 // a physical constant. Public so per-actor stereo correction code can compute
-// its own geometry-correct matrix shifts.
+// its own geometry-correct matrix shifts. 0 in single-pass: the view is not
+// translated there.
 f32 current_eye_offset_x();
 
 // The horizontal shear push_eye_offset applied to the camera projection for
@@ -120,6 +217,11 @@ f32 current_eye_offset_x();
 // texgen-side correction: it already enters the texcoord chain through
 // GX_PNMTX0 (view * model), which J3D ConcatView shapes load per eye at
 // shape-draw time.
+//
+// 0 in single-pass. The camera projection does carry the right eye's shear
+// there, but only as a tag Aurora strips before rendering; baking one eye's
+// correction into a texgen both eyes replay would be wrong for the other eye.
+// Per-eye texgen correction in that mode is a renderer-side job.
 f32 current_projection_shear_x();
 
 // Depth-aware per-particle correction for any screen-space-projection
@@ -147,7 +249,9 @@ f32 current_projection_shear_x();
 // the projection shear, and the shear is convergence-invariant, so the
 // correction has to be too.
 //
-// Returns 0 when stereo is off or separation is zero.
+// Returns 0 when stereo is off or separation is zero, and in single-pass (one
+// eye's correction baked into a draw both eyes replay would be wrong for the
+// other; see current_projection_shear_x).
 f32 refraction_skew_correction_x(f32 srt_z_view);
 
 // True when something close to the camera dominates the frame (FP aim, open
@@ -174,7 +278,23 @@ bool is_close_up_focus_active();
 // The sign convention lives entirely inside this function, so the J2D ortho
 // sites and the world-anchored 2D elements that re-add this value to cancel it
 // track any change to it automatically -- do not re-negate at a call site.
+// (hud_stereo_shift derives its single-pass value from the same math.)
+//
+// 0 in single-pass: the ortho bounds are shared by both eyes there, and the
+// HUD depth travels as hud_stereo_shift instead.
 f32 hud_ortho_shift_x();
+
+// TEMPORARY DIAGNOSTIC (textbox HUD-depth investigation, 2026-11-16). J2D
+// draws never load their own projection -- setup2D() and J2DScreen::draw with
+// a port both skip it -- so a 2D element inherits whatever GX projection is
+// current, and only the painter's ortho.setPort() carries the HUD shift. This
+// logs, per caller key and eye, the orthographic x-term actually loaded in GX
+// against the one the current (HUD-shifted) graf port would load, whenever
+// either changes. A mismatch means something drawn earlier replaced the
+// projection. No-op when stereo is off. In single-pass (logged as eye "S") the
+// HUD depth is not in the port's bounds, so it also compares the live stereo
+// shift against the one the port carries.
+void diag_log_2d_projection(const char* tag, const void* key);
 
 // Per-eye horizontal screen-pixel shift for a world-space point projected
 // through the UNSHIFTED center camera (the projection cached by
@@ -202,6 +322,9 @@ f32 hud_ortho_shift_x();
 //
 // At depth == convergence the shift is zero (zero-parallax plane); closer
 // points pop forward, farther points recede.
+//
+// 0 in single-pass, where the element's position is shared by both eyes; draw
+// it under ScopedStereoShift(stereo_shift_for_world_pos(pos)) instead.
 f32 screen_parallax_x_for_world_pos(const cXyz& world_pos);
 
 // The camera's UNSHIFTED (centre-view) world position.
@@ -218,7 +341,8 @@ f32 screen_parallax_x_for_world_pos(const cXyz& world_pos);
 //
 // Use this wherever the answer must be the same for both eyes. Falls through to
 // the live value when stereo is off or the camera doesn't exist, so it is safe
-// to call unconditionally.
+// to call unconditionally. Also falls through in single-pass, where the live
+// camera IS the centre camera (push_single_pass never moves lookat).
 cXyz center_camera_eye(int camera_index);
 
 // True on the frame's first eye, and always in mono.
@@ -235,10 +359,18 @@ cXyz center_camera_eye(int camera_index);
 // second eye reuses exactly the value the first eye rendered with. Note this is
 // about ADVANCING state, not reading it -- reads are fine in both eyes, and
 // genuinely view-dependent work (parallax, reflections) must still run per eye.
+//
+// Always true in single-pass: the draw phase runs once there.
 bool should_advance_draw_state();
 
-// True only while the per-eye painter loop is running. Code outside it executes
-// once per frame regardless of stereo.
+// True only while the TWO-PASS per-eye painter loop is running, i.e. while the
+// code being executed will run again for the other eye. Code outside it
+// executes once per frame regardless of stereo.
+//
+// FALSE in single-pass, deliberately: the painter runs once there, so nothing
+// inside it is revisited, which is the question this answers. Ask
+// single_pass() for "is the stereo painter bracket open with the tagged
+// centre camera".
 bool in_eye_loop();
 
 // Step the predicate-driven close-up convergence pull-in once per simulation

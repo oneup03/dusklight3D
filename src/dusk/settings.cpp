@@ -122,6 +122,8 @@ UserSettings g_userSettings = {
         // 3% of screen width of pop-out for the nearest object. At the default
         // 5% separation that puts it at ~62% of the convergence distance.
         .stereoAutoConvTarget {"game.stereoAutoConvTarget", 0.03f},
+        // Experimental; two-pass stays the default.
+        .stereoSinglePass {"game.stereoSinglePass", false},
         // Audio
         .noLowHpSound {"game.noLowHpSound", false},
         .midnasLamentNonStop {"game.midnasLamentNonStop", false},
@@ -373,6 +375,7 @@ void registerSettings() {
     Register(g_userSettings.game.stereoSrWeaveContrast);
     Register(g_userSettings.game.stereoAutoConvergence);
     Register(g_userSettings.game.stereoAutoConvTarget);
+    Register(g_userSettings.game.stereoSinglePass);
     Register(g_userSettings.game.enableFastIronBoots);
     Register(g_userSettings.game.canTransformAnywhere);
     Register(g_userSettings.game.fastRoll);

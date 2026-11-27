@@ -101,6 +101,20 @@ namespace dusk {
 
         if (dusk::stereo::active()) {
             ImGui::SeparatorText("Stereo 3D Debug");
+            // What Aurora latched for THIS frame, which is what the painter
+            // actually followed. The setting takes effect a frame later, so a
+            // one-frame disagreement is normal; one that persists means Aurora
+            // is not honouring the request.
+            const bool singlePassActive = aurora_stereo_single_pass_active();
+            const bool singlePassRequested = getSettings().game.stereoSinglePass.getValue();
+            ImGui::Text("Render path: %s", singlePassActive
+                                               ? "single-pass (painter once, replayed per eye)"
+                                               : "two-pass (painter per eye)");
+            if (singlePassActive != singlePassRequested) {
+                ImGui::TextColored(ImVec4(1.f, 0.5f, 0.f, 1.f),
+                    "  setting asks for %s -- not latched this frame",
+                    singlePassRequested ? "single-pass" : "two-pass");
+            }
             const auto dbg = dusk::stereo::debug_state();
             ImGui::Text("Fovy (raw): %.2f deg", cam->view.fovy);
             ImGui::Text("tan(half horiz FoV): %.4f", dbg.tanHalfH);

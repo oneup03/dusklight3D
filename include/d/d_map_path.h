@@ -4,6 +4,14 @@
 #include "d/d_drawlist.h"
 #include "JSystem/JHostIO/JORMContext.h"
 
+#if TARGET_PC
+#include <aurora/math.hpp>
+
+// The size a map texture is really rendered and copied at (the logical size
+// scaled by the internal resolution and the HUD scale). Defined in d_map_path.cpp.
+aurora::Vec2<u16> map_render_size_for(u16 width, u16 height);
+#endif
+
 struct dMpath_RGB5A3_s {
     BE(u16) color;
 };

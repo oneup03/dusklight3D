@@ -282,6 +282,11 @@ struct UserSettings {
         ConfigVar<int> shadowResolutionMultiplier;
         ConfigVar<Resampler> resampler;
         ConfigVar<bool> enableMapBackground;
+        // With frame interpolation, render the minimap texture on the first
+        // presented frame of each simulation tick and reuse it for the rest
+        // (the player cursor on it then moves at the tick rate). See
+        // renderingAmap_c::draw.
+        ConfigVar<bool> minimapUpdateOnTick;
         ConfigVar<bool> disableCutscenePillarboxing;
         ConfigVar<LetterboxMode> disableLetterboxing;
         ConfigVar<bool> enableHighQualityMinimapTextures;

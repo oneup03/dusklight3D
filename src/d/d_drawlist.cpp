@@ -17,6 +17,7 @@
 #include "dusk/game_clock.h"
 #include "dusk/interp/frame_interpolation.h"
 #include "dusk/logging.h"
+#include "dusk/stereo.h"
 #include "helpers/gx_helper.h"
 
 #include "d/d_menu_collect.h"
@@ -1120,6 +1121,34 @@ void dDlst_shadowReal_c::imageDraw(Mtx param_0) {
     }
 }
 
+#if TARGET_PC
+// What imageDraw leaves behind besides the shadow map, for an eye that reuses
+// another eye's map (see dDlst_shadowControl_c::imageDraw): the light's ortho
+// projection, and the casters' shape packets pointed back at the camera view
+// matrix -- their normal draw reads that pointer, and other painter draws (the
+// mirror) re-point it between the eyes. The caster geometry state (VCD/VAT,
+// arrays, matrix slots) is not replayed: every later draw loads its own, and
+// the J3D VCD/VAT cache was reset by the caller.
+void dDlst_shadowReal_c::replayImageDrawState(Mtx param_0) {
+    Mtx render_proj_mtx;
+    if (dusk::interp::lookup_replacement(getInterpKey(mpModels[0], 2), render_proj_mtx)) {
+        GXSetProjection(render_proj_mtx, GX_ORTHOGRAPHIC);
+    } else {
+        GXSetProjection(mRenderProjMtx, GX_ORTHOGRAPHIC);
+    }
+
+    J3DModel** models = mpModels;
+    for (u8 i = 0; i < mModelNum; i++, models++) {
+        J3DModelData* model_data = (*models)->getModelData();
+        for (u16 j = 0; j < model_data->getShapeNum(); j++) {
+            if (!model_data->getShapeNodePointer(j)->checkFlag(1)) {
+                (*models)->getShapePacket(j)->setBaseMtxPtr((Mtx*)param_0);
+            }
+        }
+    }
+}
+#endif
+
 void dDlst_shadowReal_c::draw() {
     static GXColor l_color = {0, 0, 0, 64};
     l_color.a = field_0x1;
@@ -1511,11 +1540,21 @@ void dDlst_shadowControl_c::init() {
 
 #ifdef TARGET_PC
         u32 buffer_size = 0x20; // No need to allocate memory for texture
+        const bool reallocating = mShadowTexData[i] != NULL;
 #else
         u32 buffer_size = GXGetTexBufferSize(size, size, 5, GX_DISABLE, 0);
 #endif
         JKR_DELETE_ARRAY(mShadowTexData[i]);
         mShadowTexData[i] = JKR_NEW_ARRAY_ARGS(u8, buffer_size, 0x20);
+#ifdef TARGET_PC
+        // In two-pass stereo only the first eye captures into this buffer and
+        // the other eye falls back to that copy (see imageDraw), which needs the
+        // other eye to hold no copy of its own at this address: drop any that a
+        // recycled heap address still carries. Nothing can at startup.
+        if (reallocating) {
+            GXDestroyCopyTex(mShadowTexData[i]);
+        }
+#endif
 
         mShadowTexObj[i].reset();
         GXInitTexObj(&mShadowTexObj[i], mShadowTexData[i], size, size, GX_TF_RGB5A3, GX_CLAMP,
@@ -1583,6 +1622,16 @@ void dDlst_shadowControl_c::imageDraw(Mtx param_0) {
     u16 r26;
 #ifdef TARGET_PC
     bool needsRestore = false;
+    // The shadow maps are eye-independent: each is rendered from its light
+    // (mViewMtx / mRenderProjMtx, set up from world positions in the actor draw
+    // phase) and param_0, the camera view, is only used to re-point the casters'
+    // shape packets afterwards. So in two-pass stereo the frame's first eye
+    // renders and captures them, and the other eye's receivers (draw(), still
+    // run per eye) sample those copies -- Aurora falls back to the left eye's
+    // copy of a destination the right eye has not captured. The other eye still
+    // walks the list issuing the same state, minus the offscreen framebuffer,
+    // the caster draws and the copies, so both eyes leave here alike.
+    const bool render = dusk::stereo::is_first_eye_of_frame();
 #endif
     for (; shadowReal; shadowReal = shadowReal->getZsortNext()) {
         if (shadowReal->isUse()) {
@@ -1590,8 +1639,10 @@ void dDlst_shadowControl_c::imageDraw(Mtx param_0) {
                 r27 = GXGetTexObjWidth(&mShadowTexObj[tex]);
                 r26 = r27 * 2;
 #ifdef TARGET_PC
-                GXCreateFrameBuffer(r26, r26);
-                needsRestore = true;
+                if (render) {
+                    GXCreateFrameBuffer(r26, r26);
+                    needsRestore = true;
+                }
 #else
                 GXSetViewport(0.0f, 0.0f, r26, r26, 0.0f, 1.0f);
                 GXSetScissor(0, 0, r26, r26);
@@ -1602,14 +1653,30 @@ void dDlst_shadowControl_c::imageDraw(Mtx param_0) {
                 GXSetColorUpdate(GX_DISABLE);
                 GXSetAlphaUpdate(GX_ENABLE);
             }
+#ifdef TARGET_PC
+            if (render) {
+                shadowReal->imageDraw(param_0);
+            } else {
+                shadowReal->replayImageDrawState(param_0);
+            }
+#else
             shadowReal->imageDraw(param_0);
+#endif
             chan = (chan + 1) % 4;
             if (chan == 0) {
                 GXSetTexCopySrc(0, 0, r26, r26);
                 GXSetTexCopyDst(r27, r27, GX_TF_RGB5A3, GX_TRUE);
                 GXSetColorUpdate(GX_ENABLE);
+#ifdef TARGET_PC
+                if (render) {
+                    GXCopyTex(mShadowTexData[tex], GX_TRUE);
+                    GXPixModeSync();
+                }
+                tex++;
+#else
                 GXCopyTex(mShadowTexData[tex++], GX_TRUE);
                 GXPixModeSync();
+#endif
                 GXSetAlphaUpdate(GX_DISABLE);
             }
         }
@@ -1617,8 +1684,15 @@ void dDlst_shadowControl_c::imageDraw(Mtx param_0) {
     if (chan) {
         GXSetTexCopySrc(0, 0, r26, r26);
         GXSetTexCopyDst(r27, r27, GX_TF_RGB5A3, GX_TRUE);
+#ifdef TARGET_PC
+        if (render) {
+            GXCopyTex(mShadowTexData[tex], GX_TRUE);
+            GXPixModeSync();
+        }
+#else
         GXCopyTex(mShadowTexData[tex], GX_TRUE);
         GXPixModeSync();
+#endif
         GXSetAlphaUpdate(GX_DISABLE);
     }
 #ifdef TARGET_PC

@@ -2242,7 +2242,25 @@ int mDoGph_Painter() {
     #endif
 
     dComIfGp_setCurrentGrafPort(&ortho);
-    GX_DEBUG_GROUP(dComIfGd_drawCopy2D);
+#if TARGET_PC
+    // Everything in the copy-2D list -- the minimap and the dungeon / field map
+    // menus -- renders a top-down map through its own orthographic projection
+    // into an offscreen framebuffer and captures it (dRenderingFDAmap_c pre/
+    // postRenderingMap). None of it depends on the eye, so in two-pass stereo
+    // only the frame's first eye renders it and the other samples those copies
+    // (Aurora falls back to the left eye's copy of a destination the right eye
+    // has not captured). This also keeps the field map's draw-time animation
+    // from advancing once per eye. Skipping it leaves no state difference that
+    // matters: what the map render leaves that setPort above did not already
+    // set is re-set before anything reads it -- by imageDrawShadow's setup
+    // below, or by reinitGX + setPort when no 3D window is drawn -- apart from
+    // per-draw state (TEV colours, bound textures, vertex arrays) that every
+    // later draw loads for itself.
+    if (dusk::stereo::is_first_eye_of_frame())
+#endif
+    {
+        GX_DEBUG_GROUP(dComIfGd_drawCopy2D);
+    }
 
     #if DEBUG
     // "↓↓↓↓↓↓↓↓↓↓ CPU time measuring start ↓↓↓↓↓↓↓↓↓↓"

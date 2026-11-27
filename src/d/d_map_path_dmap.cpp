@@ -609,6 +609,13 @@ s8 renderingDAmap_c::calcFloorNoForObjectByMapPathRend(f32 param_0, int i_roomNo
 }
 
 void renderingDAmap_c::init(u8* param_0, u16 param_1, u16 param_2, u16 param_3, u16 param_4) {
+#if TARGET_PC
+    // A fresh copy destination. In two-pass stereo only the first eye renders
+    // it and the other falls back to that copy (see mDoGph_Painter), so the
+    // other eye must hold no copy of its own here: drop any a recycled heap
+    // address still carries.
+    GXDestroyCopyTex(param_0);
+#endif
     mIsDraw = false;
     field_0x4 = param_0;
     mTexWidth = param_1;

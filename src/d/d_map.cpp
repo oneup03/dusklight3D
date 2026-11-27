@@ -14,7 +14,15 @@
 #include "d/actor/d_a_player.h"
 #include "d/d_com_inf_game.h"
 #if TARGET_PC
+#include <algorithm>
+#include <cstdint>
+#include <iterator>
+
 #include <dolphin/gx/GXExtra.h>
+#include <aurora/lib/window.hpp>
+#include "dusk/game_clock.h"
+#include "dusk/interp/frame_interpolation.h"
+#include "dusk/settings.h"
 #endif
 #include <cstring>
 
@@ -343,6 +351,97 @@ inline u8 twoValueLineInterpolation(u8 param_0, u8 param_1, f32 param_2) {
     return ((f32)param_0 + (param_2 * ((f32)param_1 - (f32)param_0)));
 }
 
+#if TARGET_PC
+namespace {
+// game.minimapUpdateOnTick. With frame interpolation the minimap is rendered
+// into its texture once per presented frame, several times per simulation tick.
+// Everything it draws is simulation state -- rooms, floor, doors, icons, and
+// the centre and zoom dMap_c::_move sets -- except the player cursor, whose
+// position and heading dMapInfo_n::getMapPlayerPos/getMapPlayerAngleY
+// interpolate per presented frame. So with the setting on, the first presented
+// frame of a tick renders and the rest reuse its copy; only the cursor drops to
+// the tick rate. The key holds everything else the render reads that can change
+// without a tick; any difference renders.
+struct MinimapRenderKey {
+    const void* map;
+    const void* dest;
+    uint64_t simTick;
+    uint64_t presentationEpoch;
+    u16 renderWidth;
+    u16 renderHeight;
+    f32 posX;
+    f32 posZ;
+    f32 cmPerTexel;
+    int roomNoSingle;
+    s8 floorNo;
+    bool mirror;
+    bool background;
+
+    bool operator==(const MinimapRenderKey&) const = default;
+};
+
+struct MinimapRenderCache {
+    MinimapRenderKey key{};
+    bool valid = false;
+    // Aurora drops every copy texture when it resizes the swapchain, and a
+    // deferred resize (an internal resolution change) lands a frame after the
+    // size it reports has changed. So a size change forces two renders.
+    u32 windowSize[4] = {};
+    int forcedRenders = 0;
+};
+
+MinimapRenderCache s_minimapRender;
+
+// True when the copy rendered earlier in this simulation tick is still valid
+// and can be shown as is. Otherwise records the render the caller is about to
+// do. Runs whether or not the setting is on, so turning it on never trusts a
+// copy made before a resize.
+bool reuse_minimap_render(const renderingAmap_c& i_map) {
+    auto& cache = s_minimapRender;
+
+    const AuroraWindowSize window = aurora::window::get_window_size();
+    const u32 windowSize[4] = {window.fb_width, window.fb_height, window.native_fb_width,
+                               window.native_fb_height};
+    if (!std::equal(std::begin(windowSize), std::end(windowSize), std::begin(cache.windowSize))) {
+        std::copy(std::begin(windowSize), std::end(windowSize), std::begin(cache.windowSize));
+        cache.forcedRenders = 2;
+    }
+    const bool forced = cache.forcedRenders > 0;
+    if (forced) {
+        cache.forcedRenders--;
+    }
+
+    const auto renderSize = map_render_size_for(i_map.mTexWidth, i_map.mTexHeight);
+    const MinimapRenderKey key{
+        .map = &i_map,
+        .dest = i_map.field_0x4,
+        .simTick = dusk::interp::sim_tick_seq(),
+        .presentationEpoch = dusk::game_clock::g_frameTiming.presentationEpoch,
+        .renderWidth = renderSize.x,
+        .renderHeight = renderSize.y,
+        .posX = i_map.mPosX,
+        .posZ = i_map.mPosZ,
+        .cmPerTexel = i_map.mCmPerTexel,
+        .roomNoSingle = i_map.mRoomNoSingle,
+        .floorNo = i_map.mRenderedFloor,
+        .mirror = dusk::getSettings().game.enableMirrorMode,
+        .background = dusk::getSettings().game.enableMapBackground,
+    };
+
+    // sim_tick_seq only advances while interpolating, so only then can a new
+    // tick be told apart; otherwise every presented frame renders, as before.
+    if (dusk::getSettings().game.minimapUpdateOnTick && dusk::interp::is_enabled() && !forced &&
+        i_map.isDraw() && cache.valid && key == cache.key)
+    {
+        return true;
+    }
+    cache.key = key;
+    cache.valid = true;
+    return false;
+}
+}  // namespace
+#endif
+
 void renderingAmap_c::draw() {
     f32 tmp = ((f32)(g_Counter.mCounter0 % dMap_HIO_prm_res_dst_s::m_res->field_0x1aa) /
                (f32)dMap_HIO_prm_res_dst_s::m_res->field_0x1aa);
@@ -378,6 +477,13 @@ void renderingAmap_c::draw() {
                                   dMap_HIO_prm_res_dst_s::m_res->field_0x1a7, tmp);
     setAmapPaletteColor(0x2E, temp_r31, temp_r30, temp_r29, temp_r28);
 
+#if TARGET_PC
+    // The palette pulse above is applied when the HUD samples the texture, not
+    // baked into it, so it keeps running on frames that reuse the render.
+    if (reuse_minimap_render(*this)) {
+        return;
+    }
+#endif
     GX_DEBUG_GROUP(renderingDAmap_c::draw);
 }
 

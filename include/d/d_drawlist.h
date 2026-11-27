@@ -256,6 +256,9 @@ class dDlst_shadowReal_c {
 public:
     void reset();
     void imageDraw(f32 (*)[4]);
+#if TARGET_PC
+    void replayImageDrawState(f32 (*)[4]);
+#endif
     void draw();
     u8 setShadowRealMtx(cXyz*, cXyz*, f32, f32, f32, dKy_tevstr_c*);
     u32 set(u32, J3DModel*, cXyz*, f32, f32, dKy_tevstr_c*, f32, f32);

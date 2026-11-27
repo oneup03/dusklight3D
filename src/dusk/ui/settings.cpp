@@ -880,6 +880,18 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 .key = "Enable Mini-Map Shadows",
                 .helpText = "Render a thick shadow around the mini-map. May impact performance."
             });
+        config_bool_select(leftPane, rightPane, getSettings().game.minimapUpdateOnTick,
+            {
+                .key = "Update Mini-Map at Game Rate",
+                .helpText = "With an unlocked framerate, redraw the mini-map only when the game "
+                            "updates (30 times per second) instead of every frame; the player "
+                            "arrow on it then moves at 30 FPS.",
+                .isDisabled =
+                    [] {
+                        return getSettings().game.enableFrameInterpolation.getValue() ==
+                               FrameInterpMode::Off;
+                    },
+            });
         config_bool_select(leftPane, rightPane, getSettings().game.disableCutscenePillarboxing,
             {
                 .key = "Disable Cutscene Pillarboxing",

@@ -27,6 +27,10 @@ static void twoColorLineInterporation(GXColor const& i_color1, GXColor const& i_
 }
 
 void renderingFmap_c::init(u8* param_0, u16 i_texWidth, u16 i_texHeight, u16 param_3, u16 param_4) {
+#if TARGET_PC
+    // Fresh copy destination; see renderingDAmap_c::init.
+    GXDestroyCopyTex(param_0);
+#endif
     field_0x4 = param_0;
     mTexWidth = i_texWidth;
     mTexHeight = i_texHeight;

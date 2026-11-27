@@ -7,6 +7,7 @@
 #include "SSystem/SComponent/c_API.h"
 
 #ifdef TARGET_PC
+#include "dusk/game_clock.h"
 #include "dusk/stereo.h"
 #include "d/d_kankyo.h"
 #include <aurora/aurora.h>
@@ -62,9 +63,18 @@ void cAPIGph_Painter() {
             aurora_set_active_eye(eye);
             dusk::stereo::push_eye_offset(eye);
             dKy_stereo_restoreLightBaseline();
+            // Presentation-rate animation (screen wipes, HUD and message-box
+            // easing, map pulses, weather sprites) advances while it draws.
+            // Give both eyes one clock and let only the first advance it, or
+            // it runs at double speed and the eyes disagree -- see
+            // game_clock::PaintPass.
+            dusk::game_clock::set_paint_pass(eye == AURORA_EYE_LEFT ?
+                                                 dusk::game_clock::PaintPass::First :
+                                                 dusk::game_clock::PaintPass::Repeat);
             g_cAPI_Interface.painterMtd();
             dusk::stereo::pop_eye_offset();
         }
+        dusk::game_clock::set_paint_pass(dusk::game_clock::PaintPass::Single);
         return;
     }
 #endif

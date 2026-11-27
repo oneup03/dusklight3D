@@ -24,13 +24,24 @@ bool s_timingModeInitialized = false;
 bool s_previousSeparatePresentation = false;
 bool s_previousInterpolating = false;
 bool s_previousTimeStopped = false;
+PaintPass s_paintPass = PaintPass::Single;
+game_clock::time_point s_paintSample{};
 
 constexpr game_clock::duration kSimPeriodDuration =
     std::chrono::duration_cast<game_clock::duration>(std::chrono::duration<float>(kSimPeriod));
 constexpr native_clock::duration kAbnormalGapResetThreshold = std::chrono::milliseconds(250);
 constexpr int kMaxSimTicksPerFrame = static_cast<int>(aurora::time::kMaximumTimeScale) * 4;
 
+// The presentation clock: live, or the instant pinned for a stereo eye loop.
+game_clock::time_point presentation_now() {
+    return s_paintPass == PaintPass::Single ? game_clock::now() : s_paintSample;
+}
+
 float ui_dt() {
+    // A repeat paint of the same presented frame must not advance anything.
+    if (s_paintPass == PaintPass::Repeat) {
+        return 0.0f;
+    }
     if (s_simTickActive) {
         return kSimPeriod;
     }
@@ -160,18 +171,25 @@ bool is_presentation_frame() {
 
 float sample_interpolation_step() {
     const float step =
-        std::chrono::duration<float>(game_clock::now() - s_currentSnapshotTime).count() /
+        std::chrono::duration<float>(presentation_now() - s_currentSnapshotTime).count() /
         kSimPeriod;
     return std::clamp(step, 0.0f, 1.0f);
 }
 
 double sample_time() {
-    const auto now = s_simTickActive ? s_pendingSimTime : game_clock::now();
+    const auto now = s_simTickActive ? s_pendingSimTime : presentation_now();
     return std::chrono::duration<double>(now.time_since_epoch()).count();
 }
 
 float original_frames() {
     return ui_dt() / kSimPeriod;
+}
+
+void set_paint_pass(PaintPass pass) {
+    if (pass == PaintPass::First) {
+        s_paintSample = game_clock::now();
+    }
+    s_paintPass = pass;
 }
 
 float consume_interval(double& lastSample) {

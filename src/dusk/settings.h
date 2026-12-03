@@ -343,6 +343,8 @@ struct UserSettings {
         ConfigVar<float> gyroDeadband;
         ConfigVar<bool> gyroInvertPitch;
         ConfigVar<bool> gyroInvertYaw;
+        // Steam Frame: read the left hand controller's motion instead of the right's.
+        ConfigVar<bool> gyroFrameLeftHand;
         ConfigVar<bool> enableMouseCamera;
         ConfigVar<bool> enableMouseAim;
         ConfigVar<float> mouseAimSensitivity;

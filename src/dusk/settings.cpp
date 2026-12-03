@@ -139,6 +139,7 @@ UserSettings g_userSettings = {
         .gyroDeadband {"game.gyroDeadband", 0.04f},
         .gyroInvertPitch {"game.gyroInvertPitch", false},
         .gyroInvertYaw {"game.gyroInvertYaw", false},
+        .gyroFrameLeftHand {"game.gyroFrameLeftHand", false},
         .enableMouseCamera {"game.enableMouseCamera", false},
         .enableMouseAim {"game.enableMouseAim", false},
         .mouseAimSensitivity {"game.mouseAimSensitivity", 1.0f},
@@ -427,6 +428,7 @@ void registerSettings() {
     Register(g_userSettings.game.gyroSmoothing);
     Register(g_userSettings.game.gyroInvertPitch);
     Register(g_userSettings.game.gyroInvertYaw);
+    Register(g_userSettings.game.gyroFrameLeftHand);
     Register(g_userSettings.game.enableMouseCamera);
     Register(g_userSettings.game.enableMouseAim);
     Register(g_userSettings.game.mouseAimSensitivity);

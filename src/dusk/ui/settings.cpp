@@ -1235,6 +1235,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Invert vertical gyro aiming.", [] { return !gyro_enabled(); });
         addOption("Invert Gyro Yaw", getSettings().game.gyroInvertYaw,
             "Invert horizontal gyro aiming.", [] { return !gyro_enabled(); });
+#if defined(__linux__) && !defined(__ANDROID__)
+        addOption("Steam Frame: Left Hand Gyro", getSettings().game.gyroFrameLeftHand,
+            "On a Steam Frame, gyro controls follow the right hand controller. Turn this on to "
+            "follow the left one instead.<br/><br/>Only applies when the gamepad has no motion "
+            "sensors of its own and SteamVR is running.",
+            [] { return !gyro_enabled(); });
+#endif
 
         leftPane.add_section("Mouse");
         addOption("Mouse Aim", getSettings().game.enableMouseAim,

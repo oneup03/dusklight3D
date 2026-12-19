@@ -1440,7 +1440,14 @@ void dFlower_packet_c::update() {
 
             sp28.set(data_p->m_pos.x, 260.0f + data_p->m_pos.y, data_p->m_pos.z);
 
+#if TARGET_PC
+            // As in dGrass_packet_c::calc: with actor distance culling off, draw()
+            // renders clipped flowers too, so every flower needs its m_modelMtx.
+            if (!dusk::getSettings().game.noActorDistanceCull &&
+                mDoLib_clipper::clip(j3dSys.getViewMtx(), sp28, 260.0f)) {
+#else
             if (mDoLib_clipper::clip(j3dSys.getViewMtx(), sp28, 260.0f)) {
+#endif
                 cLib_onBit<u8>(data_p->m_state, 4);
                 data_p->deleteAnm();
             } else {

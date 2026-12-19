@@ -12,12 +12,17 @@
 #include "f_pc/f_pc_name.h"
 #include "f_op/f_op_actor_mng.h"
 #include "f_op/f_op_msg_mng.h"
+#if TARGET_PC
+#include "dusk/stereo.h"
+#endif
 
 #if DEBUG
 #include "f_ap/f_ap_game.h"
 #include "m_Do/m_Do_graphic.h"
 #include "CaptureScreen.h"
+
 #endif
+
 
 class daLv3Water_HIO_c : public mDoHIO_entry_c {
 public:
@@ -372,7 +377,8 @@ int daLv3Water_c::Draw() {
             if (texMtxInfo != NULL) {
                 Mtx lightProjMtx;
                 C_MTXLightPerspective(lightProjMtx, dComIfGd_getView()->fovy,
-                                      dComIfGd_getView()->aspect, 1.0f, 1.0f, -0.01f, 0.0f);
+                                      dComIfGd_getView()->aspect, 1.0f, 1.0f,
+                                      DUSK_IF_ELSE(dusk::stereo::refraction_offset_s(-0.01f), -0.01f), 0.0f);
                 #if WIDESCREEN_SUPPORT
                 mDoGph_gInf_c::setWideZoomLightProjection(lightProjMtx);
                 #endif

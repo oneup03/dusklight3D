@@ -3,7 +3,9 @@
 #include "ImGuiMenuTools.hpp"
 
 #include "dusk/settings.h"
+#include "dusk/stereo.h"
 
+#include "d/actor/d_a_alink.h"
 #include "d/d_com_inf_game.h"
 #include "f_op/f_op_camera_mng.h"
 
@@ -95,6 +97,35 @@ namespace dusk {
         }
         if (!getSettings().game.debugFlyCam) {
             ImGui::EndDisabled();
+        }
+
+        if (dusk::stereo::active()) {
+            ImGui::SeparatorText("Stereo 3D Debug");
+            // What Aurora latched for THIS frame, which is what the painter
+            // followed. A mode change takes effect a frame later, so "no" for a
+            // single frame after switching 3D on is normal.
+            ImGui::Text("Stereo frame (replayed per eye): %s",
+                aurora_stereo_frame_active() ? "yes" : "no (latches next frame)");
+            const auto dbg = dusk::stereo::debug_state();
+            ImGui::Text("Fovy (raw): %.2f deg", cam->view.fovy);
+            ImGui::Text("tan(half horiz FoV): %.4f", dbg.tanHalfH);
+            ImGui::Text("Separation (clip space): %.4f  (%.1f%% of screen)", dbg.separation,
+                dbg.separation * 100.0f);
+            ImGui::Text("Convergence (effective): %.1f", dbg.convergence);
+            // Derived, not stored -- expected to move with both FoV and
+            // convergence. A constant reading here means something upstream is
+            // caching it.
+            ImGui::Text("Eye baseline (derived): %.2f units", dbg.eyeBaseline);
+            if (getSettings().game.stereoAutoConvergence.getValue()) {
+                if (!dbg.autoConvDepthAvailable) {
+                    ImGui::TextColored(ImVec4(1.f, 0.5f, 0.f, 1.f),
+                        "Auto convergence: NO DEPTH SNAPSHOT");
+                } else {
+                    ImGui::Text("Auto convergence: %s  (ceiling %.1f)",
+                        dbg.autoConvEngaged ? "engaged" : "idle", dbg.manualConvergence);
+                    ImGui::Text("Nearest depth (smoothed): %.1f units", dbg.autoConvNearDepth);
+                }
+            }
         }
 
         ShowCornerContextMenu(m_cameraOverlayCorner, 0);

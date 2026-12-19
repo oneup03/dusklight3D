@@ -41,26 +41,26 @@ UserSettings g_userSettings = {
         // Quality of Life
         .enableQuickTransform {"game.enableQuickTransform", false},
         .hideTvSettingsScreen {"game.hideTvSettingsScreen", true},
-        .biggerWallets {"game.biggerWallets", false},
+        .biggerWallets {"game.biggerWallets", true},
         .noReturnRupees {"game.noReturnRupees", false},
-        .disableRupeeCutscenes {"game.disableRupeeCutscenes", false},
-        .fastTransitions {"game.fastTransitions", false},
+        .disableRupeeCutscenes {"game.disableRupeeCutscenes", true},
+        .fastTransitions {"game.fastTransitions", true},
         .noSwordRecoil {"game.noSwordRecoil", false},
         .damageMultiplier {"game.damageMultiplier", 1},
         .noHeartDrops {"game.noHeartDrops", false},
         .instantDeath {"game.instantDeath", false},
-        .fastClimbing {"game.fastClimbing", false},
-        .noMissClimbing {"game.noMissClimbing", false},
-        .fastTears {"game.fastTears", false},
-        .no2ndFishForCat {"game.no2ndFishForCat", false},
+        .fastClimbing {"game.fastClimbing", true},
+        .noMissClimbing {"game.noMissClimbing", true},
+        .fastTears {"game.fastTears", true},
+        .no2ndFishForCat {"game.no2ndFishForCat", true},
         .buttonFishing {"game.buttonFishing", false},
-        .instantSaves {"game.instantSaves", false},
+        .instantSaves {"game.instantSaves", true},
         .instantText {"game.instantText", false},
         .holdToMash {"game.holdToMash", false},
         .sunsSong {"game.sunsSong", false},
-        .autoSave {"game.autoSave", false},
-        .enhancedMapMenus {"game.enhancedMapMenus", false},
-        .aimingReticle {"game.aimingReticle", false},
+        .autoSave {"game.autoSave", true},
+        .enhancedMapMenus {"game.enhancedMapMenus", true},
+        .aimingReticle {"game.aimingReticle", true},
         .noHitStun {"game.noHitStun", false},
 
         // Preferences
@@ -86,10 +86,43 @@ UserSettings g_userSettings = {
         .shadowResolutionMultiplier {"game.shadowResolutionMultiplier", 1},
         .resampler {"game.resampler", Resampler::Bilinear},
         .enableMapBackground {"game.enableMapBackground", true},
+        .minimapUpdateOnTick {"game.minimapUpdateOnTick", false},
         .disableCutscenePillarboxing {"game.disableCutscenePillarboxing", false},
         .disableLetterboxing {"game.disableLetterboxing", LetterboxMode::Off},
         .enableHighQualityMinimapTextures {"game.enableHighQualityMinimapTextures", true},
 
+        .stereoMode {"game.stereoMode", StereoMode::Off},
+        // TP world is roughly centimeters (Link is ~200 units tall), so a
+        // human-realistic 6.5cm IPD is ~6.5 game units. Convergence in cm
+        // matches viewing distance; ~5000 units (~50m) fits outdoor scenes.
+        // 0.05 = 5% of screen width of background disparity. This is also
+        // (to within 3%) the exact clip-space equivalent of the old world-unit
+        // defaults -- 30 units at 300 convergence, 60 deg Fovy, 16:9 -- so the
+        // background depth a returning user sees is unchanged. Note the
+        // convergence default below moved at the same time and does NOT affect
+        // that: under clip space convergence only moves what sits in front of
+        // the screen plane.
+        .stereoSeparation {"game.stereoSeparation", 0.05f},
+        // 150 world units (~1.5m). Puts the screen plane closer than the old
+        // 300 default, so more of the scene sits behind the screen and less of
+        // it pops forward -- a comfort-forward starting point that also leaves
+        // auto-convergence below less to do.
+        .stereoConvergence {"game.stereoConvergence", 150.0f},
+        // Positive = HUD behind the screen plane. 5 = 0.5% of screen width
+        // per eye. NOTE the sign convention flipped when this default changed:
+        // an existing profile carrying the old negative value will read as
+        // "in front of the screen" until the user re-picks it.
+        .stereoHudDepth {"game.stereoHudDepth", 5.0f},
+        .stereoRefractionScale {"game.stereoRefractionScale", 0.30f},
+        .stereoGhostContrast {"game.stereoGhostContrast", 1.0f},
+        .stereoGhostBlackFloor {"game.stereoGhostBlackFloor", 0.0f},
+        .stereoSrCrosstalkMode {"game.stereoSrCrosstalkMode", StereoSrCrosstalkMode::Default},
+        .stereoSrCrosstalkStrength {"game.stereoSrCrosstalkStrength", 1.0f},
+        .stereoSrWeaveContrast {"game.stereoSrWeaveContrast", 1.0f},
+        .stereoAutoConvergence {"game.stereoAutoConvergence", true},
+        // 3% of screen width of pop-out for the nearest object. At the default
+        // 5% separation that puts it at ~62% of the convergence distance.
+        .stereoAutoConvTarget {"game.stereoAutoConvTarget", 0.03f},
         // Audio
         .noLowHpSound {"game.noLowHpSound", false},
         .midnasLamentNonStop {"game.midnasLamentNonStop", false},
@@ -104,6 +137,7 @@ UserSettings g_userSettings = {
         .gyroDeadband {"game.gyroDeadband", 0.04f},
         .gyroInvertPitch {"game.gyroInvertPitch", false},
         .gyroInvertYaw {"game.gyroInvertYaw", false},
+        .gyroFrameLeftHand {"game.gyroFrameLeftHand", false},
         .enableMouseCamera {"game.enableMouseCamera", false},
         .enableMouseAim {"game.enableMouseAim", false},
         .mouseAimSensitivity {"game.mouseAimSensitivity", 1.0f},
@@ -327,9 +361,22 @@ void registerSettings() {
         [](const Resampler& value, const Resampler&) { applyResampler(value); });
     Register(g_userSettings.game.shadowResolutionMultiplier);
     Register(g_userSettings.game.enableMapBackground);
+    Register(g_userSettings.game.minimapUpdateOnTick);
     Register(g_userSettings.game.disableCutscenePillarboxing);
     Register(g_userSettings.game.disableLetterboxing);
     Register(g_userSettings.game.enableHighQualityMinimapTextures);
+    Register(g_userSettings.game.stereoMode);
+    Register(g_userSettings.game.stereoSeparation);
+    Register(g_userSettings.game.stereoConvergence);
+    Register(g_userSettings.game.stereoHudDepth);
+    Register(g_userSettings.game.stereoRefractionScale);
+    Register(g_userSettings.game.stereoGhostContrast);
+    Register(g_userSettings.game.stereoGhostBlackFloor);
+    Register(g_userSettings.game.stereoSrCrosstalkMode);
+    Register(g_userSettings.game.stereoSrCrosstalkStrength);
+    Register(g_userSettings.game.stereoSrWeaveContrast);
+    Register(g_userSettings.game.stereoAutoConvergence);
+    Register(g_userSettings.game.stereoAutoConvTarget);
     Register(g_userSettings.game.enableFastIronBoots);
     Register(g_userSettings.game.canTransformAnywhere);
     Register(g_userSettings.game.fastRoll);
@@ -380,6 +427,7 @@ void registerSettings() {
     Register(g_userSettings.game.gyroSmoothing);
     Register(g_userSettings.game.gyroInvertPitch);
     Register(g_userSettings.game.gyroInvertYaw);
+    Register(g_userSettings.game.gyroFrameLeftHand);
     Register(g_userSettings.game.enableMouseCamera);
     Register(g_userSettings.game.enableMouseAim);
     Register(g_userSettings.game.mouseAimSensitivity);

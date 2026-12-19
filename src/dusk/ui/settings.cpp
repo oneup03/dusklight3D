@@ -25,6 +25,7 @@
 #include "dusk/presentation.hpp"
 #include "dusk/speedrun.h"
 
+#include <aurora/aurora.h>
 #include <aurora/gfx.h>
 #include <aurora/lib/window.hpp>
 #include <borealis/file_select.hpp>
@@ -470,6 +471,7 @@ void graphics_tuner_control(Window& window, Pane& leftPane, Pane& rightPane,
                 .key = props.title,
                 .getValue = [setting] { return setting.text(); },
                 .isModified = [setting] { return setting.isModified(); },
+                .isHidden = props.isHidden,
                 .submit = false,
             })
             .on_nav_command([&window, props](Rml::Event&, NavCommand cmd) {
@@ -878,6 +880,18 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 .key = "Enable Mini-Map Shadows",
                 .helpText = "Render a thick shadow around the mini-map. May impact performance."
             });
+        config_bool_select(leftPane, rightPane, getSettings().game.minimapUpdateOnTick,
+            {
+                .key = "Update Mini-Map at Game Rate",
+                .helpText = "With an unlocked framerate, redraw the mini-map only when the game "
+                            "updates (30 times per second) instead of every frame; the player "
+                            "arrow on it then moves at 30 FPS.",
+                .isDisabled =
+                    [] {
+                        return getSettings().game.enableFrameInterpolation.getValue() ==
+                               FrameInterpMode::Off;
+                    },
+            });
         config_bool_select(leftPane, rightPane, getSettings().game.disableCutscenePillarboxing,
             {
                 .key = "Disable Cutscene Pillarboxing",
@@ -916,6 +930,149 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 pane.add_rml(
                     "<br/>Disable the top and bottom black bars during L-targeting, aiming, "
                     "cutscenes, dialogue, etc.");
+            });
+
+        leftPane.add_section("Stereoscopic 3D");
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoMode,
+                .title = "Stereo Mode",
+                .helpText = "Render the scene twice per frame and combine the eyes for stereoscopic"
+                            " 3D output. Side-by-Side and Top-and-Bottom are for compatible 3D"
+                            " displays; Anaglyph is for red/cyan glasses; Interlaced and"
+                            " Checkerboard suit passive 3D monitors. Steam Frame shows full"
+                            " resolution per eye over the game's screen in the headset (launch"
+                            " from Steam on the Frame). Katanga sends the stereo image to a"
+                            " Katanga or VRScreenCap viewer through a shared texture while this"
+                            " window shows a normal picture. The in-game UI is not stereo-aware.",
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoSeparation,
+                .title = "Separation",
+                .helpText = "Strength of the 3D effect, measured as how far apart the two eyes'"
+                            " copies of a distant object sit, as a percentage of screen width."
+                            " This stays constant no matter how the game's camera zooms. Above"
+                            " roughly 10% your eyes have to turn outward to fuse the image on a"
+                            " typical 27-inch screen, which cannot be done comfortably; on a"
+                            " larger screen the comfortable limit is lower. Default 5.0%.",
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoConvergence,
+                .title = "Convergence",
+                .helpText = "Distance at which objects appear flush with the screen, in world"
+                            " units. Each step is 25 units (~25cm). Lower values push more of"
+                            " the scene behind the screen; higher values bring more of it out in"
+                            " front. It no longer changes how deep the background looks -- that"
+                            " is Separation's job -- so raising it now spends more of your total"
+                            " depth budget rather than less.",
+            });
+        config_bool_select(leftPane, rightPane, getSettings().game.stereoAutoConvergence,
+            {
+                .key = "Auto Convergence",
+                .helpText = "Watch the depth buffer and automatically bring the screen plane"
+                            " closer when something near fills the view, so it never pops"
+                            " uncomfortably far out of the screen. Your Convergence setting stays"
+                            " the limit -- this only ever pulls closer, never further. Background"
+                            " depth is unaffected. It cuts in quickly when something approaches"
+                            " and eases back out slowly, and snaps outright on a hard cut to a"
+                            " close shot."
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoAutoConvTarget,
+                .title = "Auto Convergence Limit",
+                .helpText = "How far the nearest object is allowed to pop out of the screen before"
+                            " Auto Convergence pulls the screen plane in, measured the same way as"
+                            " Separation: a percentage of screen width. Lower is more cautious and"
+                            " keeps the screen plane closer to you; higher allows more pop-out."
+                            " Only used when Auto Convergence is on. Default 3.0%.",
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoHudDepth,
+                .title = "HUD Depth",
+                .helpText = "Push the HUD behind (positive) or in front of (negative) the screen"
+                            " plane. 0 keeps the HUD flat on the screen. Each step is ~0.1% of"
+                            " screen width per eye. Default 5.",
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoRefractionScale,
+                .title = "Refraction Strength",
+                .helpText = "Scales the amplitude of particle refraction (heat haze, fire shimmer,"
+                            " water distortion) when 3D is active. Screen-space refraction can"
+                            " cause eye strain in stereo because the haze appears at one depth but"
+                            " shows pixels from varying depths behind it. Lower values soften the"
+                            " effect; 0% removes it entirely. Mono rendering is not affected."
+                            " Default 30%.",
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoGhostContrast,
+                .title = "Ghost Reduction: Contrast",
+                .helpText = "Reduces ghosting -- a faint copy of one eye's image bleeding into the"
+                            " other -- by squeezing the picture's contrast toward mid grey before"
+                            " it reaches the display. How visible a leak is depends on the"
+                            " brightness difference between the eyes, so shrinking that difference"
+                            " shrinks the ghost. Costs contrast across the whole image. Try 90%"
+                            " first and go lower only if edges still ghost. Off leaves the image"
+                            " untouched.",
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoGhostBlackFloor,
+                .title = "Ghost Reduction: Black Floor",
+                .helpText = "Raises the darkest black the image can reach, leaving white alone."
+                            " Displays that cancel crosstalk themselves -- LeiaSR and other"
+                            " autostereo panels -- subtract part of the opposite eye, which drives"
+                            " dark pixels below black where they get clipped, and the clipped part"
+                            " is what you see as a ghost. This gives that subtraction room to"
+                            " work. 2-5% is usually enough; blacks turn grey quickly above that."
+                            " On LeiaSR it works in linear light, like the panel's own"
+                            " cancellation, so 1-2% goes much further there."
+                            " Has no effect on displays that don't cancel, such as anaglyph"
+                            " glasses or passive 3D monitors -- use Contrast there instead.",
+            });
+        // The LeiaSR weaver's own anti-crosstalk. Shown only while a LeiaSR
+        // panel is actually weaving and its runtime exposes the controls --
+        // they mean nothing on any other display.
+        const auto hideUnlessLeiaSR = [] {
+            return getSettings().game.stereoMode.getValue() != StereoMode::LeiaSR ||
+                   !aurora_leiasr_crosstalk_available();
+        };
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoSrCrosstalkMode,
+                .title = "LeiaSR Crosstalk Mode",
+                .helpText = "How the LeiaSR panel cancels crosstalk itself, by subtracting part of"
+                            " each eye's image from the other. Dynamic follows your tracked eye"
+                            " position; Static applies a fixed correction; Off disables it."
+                            " Display Default keeps the panel's own choice (Dynamic on current"
+                            " panels).",
+                .isHidden = hideUnlessLeiaSR,
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoSrCrosstalkStrength,
+                .title = "LeiaSR Crosstalk Strength",
+                .helpText = "How hard the panel's own crosstalk cancellation works, as a multiple"
+                            " of the strength it was calibrated with -- 100% is the display as"
+                            " shipped. Higher removes more ghosting but clips more in dark areas;"
+                            " pair it with a few percent of Ghost Reduction: Black Floor. Try 130%"
+                            " first.",
+                .isHidden = hideUnlessLeiaSR,
+            });
+        graphics_tuner_control(*this, leftPane, rightPane,
+            GraphicsTunerProps{
+                .option = GraphicsOption::StereoSrWeaveContrast,
+                .title = "LeiaSR Weave Contrast",
+                .helpText = "The LeiaSR weaver's own contrast, as a multiple of the panel's"
+                            " default -- 100% is the display as shipped. Lowering it squeezes the"
+                            " image toward mid grey much like Ghost Reduction: Contrast, giving"
+                            " the panel's cancellation room to work. Try 97% first.",
+                .isHidden = hideUnlessLeiaSR,
             });
     });
 
@@ -1058,6 +1215,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Invert vertical gyro aiming.", [] { return !gyro_enabled(); });
         addOption("Invert Gyro Yaw", getSettings().game.gyroInvertYaw,
             "Invert horizontal gyro aiming.", [] { return !gyro_enabled(); });
+#if defined(__linux__) && !defined(__ANDROID__)
+        addOption("Steam Frame: Left Hand Gyro", getSettings().game.gyroFrameLeftHand,
+            "On a Steam Frame, gyro controls follow the right hand controller. Turn this on to "
+            "follow the left one instead.<br/><br/>Only applies when the gamepad has no motion "
+            "sensors of its own and SteamVR is running.",
+            [] { return !gyro_enabled(); });
+#endif
 
         leftPane.add_section("Mouse");
         addOption("Mouse Aim", getSettings().game.enableMouseAim,

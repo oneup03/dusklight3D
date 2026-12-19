@@ -543,6 +543,28 @@ void daAlink_c::setBowNormalAnime() {
 }
 
 void daAlink_c::setBowSight() {
+#if TARGET_PC
+    // Looking through the Hawkeye (0x200000) the reticle stays off, as in the
+    // original, but the aim point is traced all the same: the scope's red
+    // crosshair takes its stereo depth from it (dScope_c::draw).
+    const bool scoped = dComIfGp_checkPlayerStatus0(0, 0x200000);
+    if (checkBowChargeWaitAnime() || scoped) {
+        cXyz sight_pos;
+        f32 dist;
+        f32 speed;
+
+        getArrowFlyData(&dist, &speed, TRUE);
+        checkSightLine(dist, &sight_pos);
+        mSight.setPos(&sight_pos);
+        if (!scoped && dusk::getSettings().game.aimingReticle) {
+            mSight.onDrawFlg();
+        } else {
+            mSight.offDrawFlg();
+        }
+    } else {
+        mSight.offDrawFlg();
+    }
+#else
     if (checkBowChargeWaitAnime() && !dComIfGp_checkPlayerStatus0(0, 0x200000)) {
         cXyz sight_pos;
         f32 dist;
@@ -551,10 +573,11 @@ void daAlink_c::setBowSight() {
         getArrowFlyData(&dist, &speed, TRUE);
         checkSightLine(dist, &sight_pos);
         mSight.setPos(&sight_pos);
-        DUSK_IF_ELSE(dusk::getSettings().game.aimingReticle ? mSight.onDrawFlg() : mSight.offDrawFlg(), mSight.offDrawFlg());
+        mSight.offDrawFlg();
     } else {
         mSight.offDrawFlg();
     }
+#endif
 }
 
 int daAlink_c::procBowSubjectInit() {

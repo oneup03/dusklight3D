@@ -9,6 +9,11 @@
 #include "m_Do/m_Do_graphic.h"
 #include "JSystem/J2DGraph/J2DOrthoGraph.h"
 
+#if TARGET_PC
+#include "d/actor/d_a_alink.h"
+#include "dusk/stereo.h"
+#endif
+
 typedef void (dScope_c::*initFunc)();
 DUSK_GAME_DATA initFunc init_process[] = {
     &dScope_c::open_init,
@@ -135,11 +140,32 @@ void dScope_c::draw() {
     f32 temp_f30 = mHeight * temp_f1;
     u8 alpha = mAlpha * 255.0f;
 
+#if TARGET_PC
+    // Stereo: everything here is 2D at the HUD's depth, which slides it sideways
+    // by the HUD shift in each eye (and the crosshair by more, below). Draw the
+    // parts that reach the screen's edges this much wider, so neither eye is
+    // left with an uncovered strip along one side. Off-screen in mono.
+    const f32 stereoMargin = dusk::stereo::active() ? 0.2f * mDoGph_gInf_c::getWidthF() : 0.0f;
+#else
+    const f32 stereoMargin = 0.0f;
+#endif
+
     if (dComIfGp_checkPlayerStatus0(0, 0x1000)) {
+#if TARGET_PC
+        // The crosshair sits on what the bow is aimed at, like the other
+        // sights: daAlink_c::setBowSight keeps the aim point current while the
+        // Hawkeye is up. The scope ends with this block, so the mask below is
+        // back at the HUD's depth.
+        daAlink_c* alink = daAlink_getAlinkActorClass();
+        const dusk::stereo::ScopedStereoShift aimShift(
+            alink != NULL ? dusk::stereo::stereo_shift_for_world_pos(*alink->mSight.getPosP()) :
+                            dusk::stereo::hud_stereo_shift());
+#endif
         J2DDrawLine(FB_WIDTH_BASE / 2, mDoGph_gInf_c::getMinYF(), FB_WIDTH_BASE / 2,
                     mDoGph_gInf_c::getMaxYF(), JUtility::TColor(255, 0, 0, alpha), 6);
-        J2DDrawLine(mDoGph_gInf_c::getMinXF(), FB_HEIGHT_BASE / 2, mDoGph_gInf_c::getMaxXF(),
-                    FB_HEIGHT_BASE / 2, JUtility::TColor(255, 0, 0, alpha), 6);
+        J2DDrawLine(mDoGph_gInf_c::getMinXF() - stereoMargin, FB_HEIGHT_BASE / 2,
+                    mDoGph_gInf_c::getMaxXF() + stereoMargin, FB_HEIGHT_BASE / 2,
+                    JUtility::TColor(255, 0, 0, alpha), 6);
     }
 
     mpWipeTex->setAlpha(alpha);
@@ -155,15 +181,16 @@ void dScope_c::draw() {
     mpWipeTex->draw(temp_f29, FB_HEIGHT_BASE / 2, temp_f31, temp_f30, false, true, false);
     mpWipeTex->draw(FB_WIDTH_BASE / 2, FB_HEIGHT_BASE / 2, temp_f31, temp_f30, true, true, false);
 
-    mpBlackTex->draw(mDoGph_gInf_c::getMinXF(), mDoGph_gInf_c::getMinYF(),
-                     mDoGph_gInf_c::getWidthF(), temp_f27 - mDoGph_gInf_c::getMinYF(), false, false,
-                     false);
-    mpBlackTex->draw(mDoGph_gInf_c::getMinXF(), temp_f26, mDoGph_gInf_c::getWidthF(),
-                     mDoGph_gInf_c::getMaxYF() - temp_f26, false, false, false);
-    mpBlackTex->draw(mDoGph_gInf_c::getMinXF(), temp_f27, temp_f29 - mDoGph_gInf_c::getMinXF(),
-                     temp_f26 - temp_f27, false, false, false);
-    mpBlackTex->draw(temp_f28, temp_f27, mDoGph_gInf_c::getMaxXF() - temp_f28, temp_f26 - temp_f27,
+    const f32 barMinX = mDoGph_gInf_c::getMinXF() - stereoMargin;
+    const f32 barMaxX = mDoGph_gInf_c::getMaxXF() + stereoMargin;
+    mpBlackTex->draw(barMinX, mDoGph_gInf_c::getMinYF(), barMaxX - barMinX,
+                     temp_f27 - mDoGph_gInf_c::getMinYF(), false, false, false);
+    mpBlackTex->draw(barMinX, temp_f26, barMaxX - barMinX, mDoGph_gInf_c::getMaxYF() - temp_f26,
                      false, false, false);
+    mpBlackTex->draw(barMinX, temp_f27, temp_f29 - barMinX, temp_f26 - temp_f27, false, false,
+                     false);
+    mpBlackTex->draw(temp_f28, temp_f27, barMaxX - temp_f28, temp_f26 - temp_f27, false, false,
+                     false);
 }
 
 

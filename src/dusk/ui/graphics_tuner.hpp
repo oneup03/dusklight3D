@@ -48,6 +48,17 @@ enum class GraphicsOption {
     BloomMultiplier,
     DepthOfFieldMode,
     TextureReplacements,
+    StereoMode,
+    StereoSeparation,
+    StereoConvergence,
+    StereoHudDepth,
+    StereoRefractionScale,
+    StereoGhostContrast,
+    StereoGhostBlackFloor,
+    StereoSrCrosstalkMode,
+    StereoSrCrosstalkStrength,
+    StereoSrWeaveContrast,
+    StereoAutoConvTarget,
 };
 
 struct GraphicsSetting {
@@ -72,6 +83,8 @@ struct GraphicsTunerProps {
     GraphicsOption option;
     Rml::String title;
     Rml::String helpText;
+    // Evaluated every frame; a hidden control is removed from the settings list.
+    std::function<bool()> isHidden;
 };
 
 class GraphicsTuner : public Document {

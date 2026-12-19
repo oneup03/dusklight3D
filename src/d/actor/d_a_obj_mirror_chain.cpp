@@ -8,6 +8,12 @@
 #include "d/actor/d_a_obj_mirror_chain.h"
 #include "d/d_com_inf_game.h"
 
+#if TARGET_PC
+#include "dusk/stereo.h"
+
+#include <algorithm>
+#endif
+
 static char const* l_arcName = "MR-Chain";
 
 static u32 l_scissor[4];
@@ -118,10 +124,17 @@ void dScissorBegin_packet_c::draw() {
         sp14 = viewport_p->height;
     }
 
+#if TARGET_PC
+    // Stereo: see dusk::stereo::mirror_clip_margin_ndc.
+    f32 stereoMargin = 0.0f;
+#endif
     var_r30 = spEC;
     for (int i = 0; i < sp60; i++) {
         var_r30->y = var_r30->y / (var_r30->z * sp24);
         var_r30->x = var_r30->x / (sp28 * (-var_r30->z * sp24));
+#if TARGET_PC
+        stereoMargin = std::max(stereoMargin, dusk::stereo::mirror_clip_margin_ndc(-var_r30->z));
+#endif
 
         #if WIDESCREEN_SUPPORT
         if (mDoGph_gInf_c::isWideZoom()) {
@@ -151,6 +164,15 @@ void dScissorBegin_packet_c::draw() {
 
         var_r30++;
     }
+
+#if TARGET_PC
+    if (stereoMargin > 0.0f) {
+        // One rectangle for both eyes: wide enough for either eye's image.
+        const f32 marginPx = stereoMargin * (0.5f * sp18);
+        var_f31 -= marginPx;
+        sp7C += marginPx;
+    }
+#endif
 
     var_r30 = spEC;
     cXyz spD4 = var_r30[1] - var_r30[0];

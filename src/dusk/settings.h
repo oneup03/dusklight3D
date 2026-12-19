@@ -88,6 +88,28 @@ enum class AudioOutputMode : u8 {
     Surround8ch = 3,        // discrete 7.1
 };
 
+enum class StereoMode : int {
+    Off = 0,
+    SideBySide = 1,
+    TopBottom = 2,
+    RowInterlaced = 3,
+    ColumnInterlaced = 4,
+    Checkerboard = 5,
+    Anaglyph = 6,
+    LeiaSR = 7,
+    SteamFrame = 8,  // full SbS on a SteamVR overlay over the Steam screen (Linux)
+    Katanga = 9,     // full SbS to Katanga / VRScreenCap viewers; mono in the window (Windows)
+};
+
+// The LeiaSR weaver's own crosstalk-cancellation mode. Values match
+// AuroraSrCrosstalkMode.
+enum class StereoSrCrosstalkMode : int {
+    Default = 0,
+    Off = 1,
+    Static = 2,
+    Dynamic = 3,
+};
+
 namespace config {
 template <>
 struct ConfigEnumRange<BloomMode> {
@@ -159,6 +181,18 @@ template <>
 struct ConfigEnumRange<AudioOutputMode> {
     static constexpr auto min = AudioOutputMode::StereoSpeakers;
     static constexpr auto max = AudioOutputMode::Surround8ch;
+};
+
+template <>
+struct ConfigEnumRange<StereoMode> {
+    static constexpr auto min = StereoMode::Off;
+    static constexpr auto max = StereoMode::Katanga;
+};
+
+template <>
+struct ConfigEnumRange<StereoSrCrosstalkMode> {
+    static constexpr auto min = StereoSrCrosstalkMode::Default;
+    static constexpr auto max = StereoSrCrosstalkMode::Dynamic;
 };
 
 template <>
@@ -251,9 +285,39 @@ struct UserSettings {
         ConfigVar<int> shadowResolutionMultiplier;
         ConfigVar<Resampler> resampler;
         ConfigVar<bool> enableMapBackground;
+        // With frame interpolation, render the minimap texture on the first
+        // presented frame of each simulation tick and reuse it for the rest
+        // (the player cursor on it then moves at the tick rate). See
+        // renderingAmap_c::draw.
+        ConfigVar<bool> minimapUpdateOnTick;
         ConfigVar<bool> disableCutscenePillarboxing;
         ConfigVar<LetterboxMode> disableLetterboxing;
         ConfigVar<bool> enableHighQualityMinimapTextures;
+        ConfigVar<StereoMode> stereoMode;
+        // Clip-space separation: total background disparity as a FRACTION OF
+        // SCREEN WIDTH (0.05 = objects at infinity sit 5% of the screen apart).
+        // Bounded by divergence at roughly IPD/screen_width (~0.105 on a 27"
+        // 16:9 panel). See the header comment in dusk/stereo.h.
+        ConfigVar<float> stereoSeparation;
+        ConfigVar<float> stereoConvergence;
+        ConfigVar<float> stereoHudDepth;
+        ConfigVar<float> stereoRefractionScale;
+        // Ghost / crosstalk reduction, applied in the compose pass. Contrast
+        // 1.0 and black floor 0.0 are exact no-ops. See AuroraStereoConfig.
+        ConfigVar<float> stereoGhostContrast;
+        ConfigVar<float> stereoGhostBlackFloor;
+        // The LeiaSR weaver's own anti-crosstalk. Strength and contrast are
+        // multiples of the panel's own values, so (Default, 1.0, 1.0) is the
+        // display as shipped. See AuroraStereoConfig::srCrosstalk*.
+        ConfigVar<StereoSrCrosstalkMode> stereoSrCrosstalkMode;
+        ConfigVar<float> stereoSrCrosstalkStrength;
+        ConfigVar<float> stereoSrWeaveContrast;
+        // Depth-buffer-driven auto-convergence. Target is the total crossed
+        // (pop-out) disparity budget for the nearest object, in the same
+        // screen-width-fraction units as stereoSeparation. Smoothing is the
+        // per-frame EMA rate applied in 1/convergence space.
+        ConfigVar<bool> stereoAutoConvergence;
+        ConfigVar<float> stereoAutoConvTarget;
 
         // Audio
         ConfigVar<bool> noLowHpSound;
@@ -269,6 +333,8 @@ struct UserSettings {
         ConfigVar<float> gyroDeadband;
         ConfigVar<bool> gyroInvertPitch;
         ConfigVar<bool> gyroInvertYaw;
+        // Steam Frame: read the left hand controller's motion instead of the right's.
+        ConfigVar<bool> gyroFrameLeftHand;
         ConfigVar<bool> enableMouseCamera;
         ConfigVar<bool> enableMouseAim;
         ConfigVar<float> mouseAimSensitivity;

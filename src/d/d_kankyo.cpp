@@ -37,6 +37,7 @@
 #include "dusk/game_clock.h"
 #include "dusk/interp/material.h"
 #include "dusk/imgui/ImGuiBloomWindow.hpp"
+#include "dusk/stereo.h"
 static f32 timeScale = 1.0f;
 #endif
 
@@ -11429,7 +11430,7 @@ void dKy_bg_MAxx_proc(void* bg_model_p) {
                             if (mat_name[6] == '2') {
                                 C_MTXLightPerspective(sp1D8, dComIfGd_getView()->fovy,
                                                       camera_p->view.aspect, 1.0f, 1.0f,
-                                                      -0.01f, 0.0f);
+                                                      DUSK_IF_ELSE(dusk::stereo::refraction_offset_s(-0.01f), -0.01f), 0.0f);
                             } else {
                                 C_MTXLightPerspective(sp1D8, dComIfGd_getView()->fovy,
                                                       camera_p->view.aspect, 0.49f, -0.49f, 0.5f, 0.5f);

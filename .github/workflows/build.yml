@@ -11,6 +11,8 @@ on:
       - '*.md'
       - '*LICENSE'
       - 'docs/**'
+  # Run by hand from the Actions tab; the only way the Apple builds run.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
@@ -47,7 +49,23 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+
+      # The version comes from `git describe --match "v*"`, and this fork carries
+      # none of upstream's version tags, so every build would be named
+      # UNKNOWN-VERSION. Fetch them: the fork's history sits on upstream's.
+      - name: Fetch upstream version tags
+        shell: bash
+        run: git fetch --no-tags --quiet https://github.com/TwilitRealm/dusklight.git '+refs/tags/v*:refs/tags/v*'
+
+      # Not actions/checkout's own `submodules: recursive`: the LeiaSR SDK is a
+      # private third-party repo (bo3b/SR-lib) nested under extern/aurora, which
+      # needs credentials checkout's token can't supply and must degrade to
+      # "build without LeiaSR" rather than fail when they're missing.
+      - name: Init submodules
+        uses: ./.github/actions/init-submodules
+        with:
+          submodule-pat: ${{ secrets.SHARED_PAT || secrets.SUBMODULE_PAT }}
 
       - name: Install dependencies
         run: |
@@ -85,6 +103,11 @@ jobs:
   build-apple:
     name: Build Apple (${{matrix.name}})
     runs-on: macos-latest
+    # Manual runs only: not part of the rolling release, and this fork's macOS
+    # jobs often get no runner at all, which fails the run even under
+    # continue-on-error. A failed Apple build still must not fail the run.
+    if: github.event_name == 'workflow_dispatch'
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -110,7 +133,23 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+
+      # The version comes from `git describe --match "v*"`, and this fork carries
+      # none of upstream's version tags, so every build would be named
+      # UNKNOWN-VERSION. Fetch them: the fork's history sits on upstream's.
+      - name: Fetch upstream version tags
+        shell: bash
+        run: git fetch --no-tags --quiet https://github.com/TwilitRealm/dusklight.git '+refs/tags/v*:refs/tags/v*'
+
+      # Not actions/checkout's own `submodules: recursive`: the LeiaSR SDK is a
+      # private third-party repo (bo3b/SR-lib) nested under extern/aurora, which
+      # needs credentials checkout's token can't supply and must degrade to
+      # "build without LeiaSR" rather than fail when they're missing.
+      - name: Init submodules
+        uses: ./.github/actions/init-submodules
+        with:
+          submodule-pat: ${{ secrets.SHARED_PAT || secrets.SUBMODULE_PAT }}
 
       # The Command Line Tools linker always matches its own SDK.
       - name: "Use the Command Line Tools toolchain"
@@ -177,7 +216,23 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+
+      # The version comes from `git describe --match "v*"`, and this fork carries
+      # none of upstream's version tags, so every build would be named
+      # UNKNOWN-VERSION. Fetch them: the fork's history sits on upstream's.
+      - name: Fetch upstream version tags
+        shell: bash
+        run: git fetch --no-tags --quiet https://github.com/TwilitRealm/dusklight.git '+refs/tags/v*:refs/tags/v*'
+
+      # Not actions/checkout's own `submodules: recursive`: the LeiaSR SDK is a
+      # private third-party repo (bo3b/SR-lib) nested under extern/aurora, which
+      # needs credentials checkout's token can't supply and must degrade to
+      # "build without LeiaSR" rather than fail when they're missing.
+      - name: Init submodules
+        uses: ./.github/actions/init-submodules
+        with:
+          submodule-pat: ${{ secrets.SHARED_PAT || secrets.SUBMODULE_PAT }}
 
       - name: Install dependencies
         run: |
@@ -262,7 +317,27 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+
+      # The version comes from `git describe --match "v*"`, and this fork carries
+      # none of upstream's version tags, so every build would be named
+      # UNKNOWN-VERSION. Fetch them: the fork's history sits on upstream's.
+      - name: Fetch upstream version tags
+        shell: bash
+        run: git fetch --no-tags --quiet https://github.com/TwilitRealm/dusklight.git '+refs/tags/v*:refs/tags/v*'
+
+      # Not actions/checkout's own `submodules: recursive`: the LeiaSR SDK is a
+      # private third-party repo (bo3b/SR-lib) nested under extern/aurora, which
+      # needs credentials checkout's token can't supply and must degrade to
+      # "build without LeiaSR" rather than fail when they're missing.
+      - name: Init submodules
+        uses: ./.github/actions/init-submodules
+        with:
+          submodule-pat: ${{ secrets.SHARED_PAT || secrets.SUBMODULE_PAT }}
+          # The SR SDK ships x64/x86 import libraries only -- there is no ARM64
+          # build of the SR runtime -- so aurora disables LeiaSR on Windows-on-ARM
+          # regardless. Don't pay for the clone on that leg.
+          leiasr: ${{ matrix.preset == 'msvc' }}
 
       - name: Enable Visual Studio environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -298,3 +373,66 @@ jobs:
             build/install/mods/
             build/install/debug.7z
             build/install/sdk/
+
+  # Rolling release, as in the other 3D forks: every push to main that builds on
+  # Linux, Windows and Android replaces the `rolling` release with that build.
+  # Apple builds are left out (see build-apple). Android is required to pass
+  # but not published: the CI APK is unsigned and cannot be installed.
+  publish:
+    name: Publish rolling release
+    needs: [build-linux, build-windows, build-android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dusklight-*
+          path: artifacts
+
+      # Named like upstream's release assets (Dusklight-<version>-<platform>-<arch>).
+      # The Windows zip holds what the game needs to run; the debug symbols and
+      # the mod SDK stay in the workflow's artifacts.
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          version=""
+          for dir in artifacts/dusklight-*-win32-msvc-*; do
+            name=$(basename "$dir")
+            arch=${name##*-win32-msvc-}
+            version=${name#dusklight-}
+            version=${version%-win32-msvc-*}
+            (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/dist/Dusklight-$version-win32-$arch.zip" \
+              ./*.exe ./*.dll res mods)
+          done
+          for image in artifacts/dusklight-*-linux-*/Dusklight-*.AppImage; do
+            name=$(basename "$(dirname "$image")")
+            arch=${name##*-}
+            [ "$arch" = aarch64 ] && arch=arm64
+            cp "$image" "dist/Dusklight-$version-linux-$arch.AppImage"
+          done
+          ls -l dist
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete rolling --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create rolling dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Rolling Release" \
+            --notes "Dusklight $APP_VERSION with stereo 3D, built from $GITHUB_SHA.
+
+          - Windows: unzip and run Dusklight.exe.
+          - Linux / Steam Frame: make the AppImage executable and run it.
+          Each build needs your own copy of the game disc image."

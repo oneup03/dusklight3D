@@ -13,6 +13,9 @@
 #include "d/actor/d_a_mirror.h"
 #include "Z2AudioLib/Z2Instances.h"
 #include "SSystem/SComponent/c_math.h"
+#if TARGET_PC
+#include "dusk/stereo.h"
+#endif
 
 #if TARGET_PC
 #include "dusk/interp/sight.h"
@@ -434,6 +437,16 @@ void daBoomerang_sight_c::draw() {
 
             screen->animation();
             cursorAll_pane->scale(0.6f, 0.6f);
+#if TARGET_PC
+            // Stereo: draw each cursor under a stereo shift for its locked
+            // target's world depth (m_pos[i]) instead of at HUD depth.
+            // screen->draw() below is the real draw (on the current port, no
+            // projection load of its own); the scope ends with this iteration,
+            // so each cursor gets its own depth and the port's HUD shift is
+            // back for whatever follows.
+            const dusk::stereo::ScopedStereoShift anchorShift(
+                dusk::stereo::stereo_shift_for_world_pos(m_pos[i]));
+#endif
             cursorAll_pane->translate(m_proj_posX[i], m_proj_posY[i]);
             IF_NOT_DUSK(field_0x98[i] = field_0x98[i]);
 
@@ -485,7 +498,15 @@ static int daBoomeang_windModelCallBack(J3DJoint* i_joint, int param_1) {
 }
 
 int daBoomerang_c::draw() {
-    if (!checkStateFlg0(FLG0_4)) {
+    // Refresh cursor projections every frame regardless of FLG0_4 (in-flight)
+    // or the event-running gate, so setSight's cached m_proj_posX/Y never go
+    // stale. Only the 2D dispatch below stays gated.
+#if TARGET_PC
+    constexpr bool kAlwaysProjectCursors = true;
+#else
+    constexpr bool kAlwaysProjectCursors = false;
+#endif
+    if (kAlwaysProjectCursors || !checkStateFlg0(FLG0_4)) {
         for (int i = 0; i < BOOMERANG_LOCK_MAX; i++) {
             if (m_sight.getAlpha(i) != 0) {
                 if (m_lockActors[i] != NULL) {
@@ -517,10 +538,9 @@ int daBoomerang_c::draw() {
                 m_sight.setSight(NULL, 5);
             }
         }
-
-        if (!dComIfGp_event_runCheck()) {
-            dComIfGd_set2DXlu(&m_sight);
-        }
+    }
+    if (!checkStateFlg0(FLG0_4) && !dComIfGp_event_runCheck()) {
+        dComIfGd_set2DXlu(&m_sight);
     }
 
     g_env_light.settingTevStruct(0, &current.pos, &tevStr);

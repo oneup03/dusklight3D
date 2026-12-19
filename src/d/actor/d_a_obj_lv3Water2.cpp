@@ -11,6 +11,10 @@
 #include "f_op/f_op_msg_mng.h"
 #include "m_Do/m_Do_graphic.h"
 
+#if TARGET_PC
+#include "dusk/stereo.h"
+#endif
+
 struct daLv3Water2_HIO_c : public mDoHIO_entry_c {
     daLv3Water2_HIO_c();
     ~daLv3Water2_HIO_c() {}
@@ -197,7 +201,7 @@ int daLv3Water2_c::Draw() {
         texMtxInfo = &btkMaterial->getTexGenBlock()->getTexMtx(0)->getTexMtxInfo();
         if(texMtxInfo) {
             Mtx lightProjMtx;
-            C_MTXLightPerspective(lightProjMtx, dComIfGd_getView()->fovy, dComIfGd_getView()->aspect, 1.0f, 1.0f, -0.01f, 0);
+            C_MTXLightPerspective(lightProjMtx, dComIfGd_getView()->fovy, dComIfGd_getView()->aspect, 1.0f, 1.0f, DUSK_IF_ELSE(dusk::stereo::refraction_offset_s(-0.01f), -0.01f), 0);
             #if WIDESCREEN_SUPPORT
             mDoGph_gInf_c::setWideZoomLightProjection(lightProjMtx);
             #endif

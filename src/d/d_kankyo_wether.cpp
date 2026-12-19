@@ -14,6 +14,9 @@
 #include "f_op/f_op_camera_mng.h"
 #include <cstring>
 #include "m_Do/m_Do_audio.h"
+#if TARGET_PC
+#include "dusk/stereo.h"
+#endif
 
 static void dKyw_pntlight_set(WIND_INFLUENCE* pntwind);
 
@@ -58,10 +61,15 @@ static J3DPacket* dKyw_setDrawPacketListXluBg(J3DPacket* i_packet, int i_type) {
 }
 
 void dKankyo_sun_Packet::draw() {
+    // Placed around the camera eye as it draws: see ScopedStereoInfinity.
+    IF_DUSK(const dusk::stereo::ScopedStereoInfinity atInfinity;)
     dKyr_drawSun(j3dSys.getViewMtx(), mPos, mColor, &mpResMoon);
 }
 
 void dKankyo_sunlenz_Packet::draw() {
+    // The flare is rebuilt around the camera eye as it draws, its ghosts strung
+    // along the line to the sun at 1400-8000 units: see ScopedStereoInfinity.
+    IF_DUSK(const dusk::stereo::ScopedStereoInfinity atInfinity;)
     dKyr_drawLenzflare(j3dSys.getViewMtx(), mPositions, mColor, &mpResBall);
 }
 
@@ -87,6 +95,8 @@ STAR_EFF::~STAR_EFF() {}
 STAR_EFF::STAR_EFF() {}
 
 void dKankyo_star_Packet::draw() {
+    // A 300-unit shell around the camera eye: see ScopedStereoInfinity.
+    IF_DUSK(const dusk::stereo::ScopedStereoInfinity atInfinity;)
     dKyr_drawStar(j3dSys.getViewMtx(), &mpTex);
 }
 
@@ -111,6 +121,8 @@ VRKUMO_EFF::~VRKUMO_EFF() {}
 VRKUMO_EFF::VRKUMO_EFF() {}
 
 void dKankyo_vrkumo_Packet::draw() {
+    // Placed around the camera eye as it draws: see ScopedStereoInfinity.
+    IF_DUSK(const dusk::stereo::ScopedStereoInfinity atInfinity;)
     drawVrkumo(j3dSys.getViewMtx(), mColor, &mpResCloudtx_01);
 }
 

@@ -14,6 +14,12 @@
 #include <gf/GFLight.h>
 #include "m_Do/m_Do_lib.h"
 
+#if TARGET_PC
+#include "dusk/stereo.h"
+
+#include <algorithm>
+#endif
+
 static BOOL daMirror_c_createHeap(fopAc_ac_c* i_this) {
     return ((daMirror_c*)i_this)->createHeap();
 }
@@ -369,10 +375,17 @@ void dMirror_packet_c::mainDraw() {
             var_f6 = view_port->height;
         }
 
+#if TARGET_PC
+        // Stereo: see dusk::stereo::mirror_clip_margin_ndc.
+        f32 stereoMargin = 0.0f;
+#endif
         Vec* var_r3 = sp19C;
         for (int i = 0; i < prjPosNum; i++) {
             var_r3->y = (var_r3->y / (var_r3->z * temp_f0_2));
             var_r3->x = (var_r3->x / (aspect * (-var_r3->z * temp_f0_2)));
+#if TARGET_PC
+            stereoMargin = std::max(stereoMargin, dusk::stereo::mirror_clip_margin_ndc(-var_r3->z));
+#endif
             var_r3->x = (var_f3 + ((1.0f + var_r3->x) * (var_f5 * 0.5f)));
             var_r3->y = (var_f4 + ((1.0f + var_r3->y) * (var_f6 * 0.5f)));
 
@@ -401,6 +414,16 @@ void dMirror_packet_c::mainDraw() {
 
             var_r3++;
         }
+
+#if TARGET_PC
+        if (stereoMargin > 0.0f) {
+            // One rectangle for both eyes: wide enough for either eye's image
+            // of the mirror. The Z fill below takes the same bounds.
+            const f32 marginPx = stereoMargin * (var_f5 * 0.5f);
+            var_f31 = cLib_minMaxLimit<f32>(var_f31 - marginPx, temp_f26, temp_f25);
+            var_f29 = cLib_minMaxLimit<f32>(var_f29 + marginPx, temp_f26, temp_f25);
+        }
+#endif
 
         if (fabsf(var_f29 - var_f31) < 8.0f || fabsf(var_f28 - var_f30) < 8.0f) {
             return;

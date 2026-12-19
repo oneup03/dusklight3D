@@ -27,10 +27,23 @@ public:
         setOrtho(JGeometry::TBox2<f32>(x, y, x + width, y + height), far, near);
     }
 
+#if TARGET_PC
+    // Stereo HUD depth (dusk::stereo::hud_stereo_shift): the right eye's NDC x
+    // offset, re-applied with GXSetStereoShift(0, offset) after every
+    // GXSetProjection this port issues in setPort(). It belongs to the port's
+    // ortho setup and follows its lifetime: setOrtho() clears it, so the painter
+    // sets it right after each setOrtho(). 0 = no override, which is all it
+    // ever is while stereo is off.
+    void setStereoShiftX(f32 offset) { mStereoShiftX = offset; }
+#endif
+
 private:
     /* 0xBC */ JGeometry::TBox2<f32> mOrtho;
     /* 0xCC */ f32 mNear;
     /* 0xD0 */ f32 mFar;
+#if TARGET_PC
+    f32 mStereoShiftX = 0.0f;
+#endif
 };
 
 void J2DDrawLine(f32 x1, f32 y1, f32 x2, f32 y2, JUtility::TColor color,

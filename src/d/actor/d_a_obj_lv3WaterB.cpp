@@ -13,6 +13,10 @@
 #include "f_op/f_op_actor.h"
 #include "f_op/f_op_actor_mng.h"
 
+#if TARGET_PC
+#include "dusk/stereo.h"
+#endif
+
 static int daObj_Lv3waterB_Draw(obj_lv3WaterB_class* i_this) {
     fopAc_ac_c* const actor = i_this;
 
@@ -28,11 +32,10 @@ static int daObj_Lv3waterB_Draw(obj_lv3WaterB_class* i_this) {
         if (tex_mtx_info != NULL) {
             Mtx m;
             C_MTXLightPerspective(m, dComIfGd_getView()->fovy, dComIfGd_getView()->aspect, 1.0f,
-                                  1.0f, -0.015f, 0.0f);
+                                  1.0f, DUSK_IF_ELSE(dusk::stereo::refraction_offset_s(-0.015f), -0.015f), 0.0f);
             #if WIDESCREEN_SUPPORT
             mDoGph_gInf_c::setWideZoomLightProjection(m);
             #endif
-
             tex_mtx_info->setEffectMtx(m);
             i_this->mpBWaterModel->getModelData()->simpleCalcMaterial((MtxP)j3dDefaultMtx);
         }

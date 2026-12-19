@@ -2279,6 +2279,16 @@ BOOL daAlink_sight_c::create() {
 void daAlink_sight_c::draw() {
     if (mLockFlag) {
         IF_DUSK(setSight(false);)
+#if TARGET_PC
+        // Stereo: draw the lock cursor under a stereo shift for mPos's world
+        // depth, so it plants on the locked target (e.g. a dominion-rod
+        // statue) instead of floating at HUD depth. mLockCursor.draw() draws
+        // right here (J2DScreen::draw on the current port, no projection load
+        // of its own), so the scope covers exactly this cursor and hands the
+        // port's HUD shift back for whatever is drawn after it.
+        const dusk::stereo::ScopedStereoShift anchorShift(
+            dusk::stereo::stereo_shift_for_world_pos(mPos));
+#endif
         mLockCursor.setPos(mProjMtx[0][3], mProjMtx[1][3]);
         mLockCursor.draw();
     } else {

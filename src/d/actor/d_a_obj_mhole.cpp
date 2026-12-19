@@ -9,6 +9,7 @@
 #include "d/d_cc_d.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_debug_viewer.h"
+#include "dusk/stereo.h"
 #include "m_Do/m_Do_graphic.h"
 
 static u32 const l_bmd[2] = {5, 5};
@@ -306,6 +307,7 @@ int daObjMHole_c::draw() {
 
     dComIfGd_setListFilter();
     J3DModelData* modelData = mpModel->getModelData();
+
     for (u16 i = 0; i < modelData->getMaterialNum(); i++) {
         if (i == 0 || i == 1) {
             J3DMaterial* material = modelData->getMaterialNodePointer(i);
@@ -317,7 +319,8 @@ int daObjMHole_c::draw() {
                     cXyz unused2;
                     Mtx effect_mtx;
                     MTXLightPerspective(effect_mtx, dComIfGd_getView()->fovy,
-                                          dComIfGd_getView()->aspect, 1.0f, 1.0f, -0.01f, 0.0f);
+                                          dComIfGd_getView()->aspect, 1.0f, 1.0f,
+                                          DUSK_IF_ELSE(dusk::stereo::refraction_offset_s(-0.01f), -0.01f), 0.0f);
                     #if WIDESCREEN_SUPPORT
                     mDoGph_gInf_c::setWideZoomLightProjection(effect_mtx);
                     #endif

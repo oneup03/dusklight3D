@@ -53,6 +53,7 @@
 #include "dusk/interp/frame_interpolation.h"
 #include "dusk/logging.h"
 #include "dusk/settings.h"
+#include "dusk/stereo.h"
 #include "helpers/endian.h"
 #include "helpers/gx_helper.h"
 
@@ -2211,6 +2212,12 @@ int mDoGph_Painter() {
     ortho.setOrtho(mDoGph_gInf_c::getMinXF(), mDoGph_gInf_c::getMinYF(),
                    mDoGph_gInf_c::getWidthF(), mDoGph_gInf_c::getHeightF(),
                    -1.0f, 1.0f);
+#if TARGET_PC
+    // Stereo: the HUD's depth (hearts, rupees, button hints, the mini-map)
+    // rides on the port as a stereo shift, which every setPort() re-applies.
+    // After setOrtho, which clears it. 0 when stereo is off.
+    ortho.setStereoShiftX(dusk::stereo::hud_stereo_shift());
+#endif
     ortho.setPort();
 
     #if DEBUG
@@ -2598,6 +2605,11 @@ int mDoGph_Painter() {
 
                 cMtx_lookAt(m2, &sp38c, &cXyz::Zero, &sp398, 0);
                 j3dSys.setViewMtx(m2);
+                // Note: dComIfGd_drawXluList2DScreen here uses a hardcoded view
+                // and projection (m2 / m above), independent of camera_p->view.
+                // In stereo that projection carries no shift, so the geometry
+                // in this list (the underwater shimmer model, kytag15 effects)
+                // sits at screen depth rather than at the water surface's.
                 GX_DEBUG_GROUP(dComIfGd_drawXluList2DScreen);
 
                 j3dSys.setViewMtx(camera_p->view.viewMtx);
@@ -2749,6 +2761,10 @@ int mDoGph_Painter() {
     ortho.setOrtho(mDoGph_gInf_c::getMinXF(), mDoGph_gInf_c::getMinYF(),
                    mDoGph_gInf_c::getWidthF(), mDoGph_gInf_c::getHeightF(),
                    100000.0f, -100000.0f);
+#if TARGET_PC
+    // HUD depth as a stereo shift; see the earlier setOrtho in this function.
+    ortho.setStereoShiftX(dusk::stereo::hud_stereo_shift());
+#endif
     ortho.setPort();
 
     #if DEBUG

@@ -1045,6 +1045,7 @@ void dKy_Sound_init();
 void dKy_setLight_nowroom(char room_no);
 void dKy_setLight_nowroom_actor(dKy_tevstr_c* tevstr_p);
 void dKy_setLight_again();
+
 void dKy_GxFog_tevstr_set(dKy_tevstr_c* tevstr_p);
 void dKy_plight_set(LIGHT_INFLUENCE* light_inf_p);
 void dKy_plight_priority_set(LIGHT_INFLUENCE* light_inf_p);

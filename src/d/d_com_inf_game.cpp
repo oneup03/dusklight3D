@@ -28,6 +28,7 @@
 
 #if TARGET_PC
 #include "dusk/settings.h"
+#include "dusk/stereo.h"
 #include "helpers/string.hpp"
 
 #include "m_Do/m_Do_MemCard.h"
@@ -6631,14 +6632,14 @@ void dComIfGd_setListCursor() {
 
 void dComIfGd_drawXluListInvisible() {
     ZoneScoped;
-    if (!dusk::getSettings().game.disableWaterRefraction) {
+    if (!dusk::getSettings().game.disableWaterRefraction || dusk::stereo::active()) {
         g_dComIfG_gameInfo.drawlist.drawXluListInvisible();
     }
 }
 
 void dComIfGd_drawOpaListInvisible() {
     ZoneScoped;
-    if (!dusk::getSettings().game.disableWaterRefraction) {
+    if (!dusk::getSettings().game.disableWaterRefraction || dusk::stereo::active()) {
         g_dComIfG_gameInfo.drawlist.drawOpaListInvisible();
     }
 }

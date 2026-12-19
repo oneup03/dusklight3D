@@ -108,8 +108,15 @@ void read(float dt) {
         s_accel_enabled = true;
     }
 
+    PADSetMotionHand(getSettings().game.gyroFrameLeftHand ? PAD_MOTION_HAND_LEFT : PAD_MOTION_HAND_RIGHT);
+
     f32 gyro[3];
     if (!PADGetSensorData(PAD_CHAN0, PAD_SENSOR_GYRO, gyro, 3)) {
+        // No sample (a Steam Frame controller that fell asleep, a pad that went
+        // away): no motion. Left alone, the last deltas would be applied again on
+        // every tick and keep the camera turning.
+        s_smooth_gx = s_smooth_gy = s_smooth_gz = 0.0f;
+        s_yaw_rad = s_pitch_rad = s_roll_rad = 0.0f;
         return;
     }
 

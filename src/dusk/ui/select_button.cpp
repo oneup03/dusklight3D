@@ -96,6 +96,16 @@ bool SelectButton::handle_nav_command(NavCommand cmd) {
 }
 
 void BaseControlledSelectButton::update() {
+    const bool isHidden = hidden();
+    if (isHidden) {
+        set_display(mRoot, Rml::Style::Display::None);
+    } else if (mRoot->GetLocalProperty(Rml::PropertyId::Display) != nullptr) {
+        mRoot->RemoveProperty(Rml::PropertyId::Display);
+    }
+    if (mWasHidden && !isHidden) {
+        set_disabled(false);
+    }
+    mWasHidden = isHidden;
     set_disabled(disabled());
     set_value_label(format_value());
     set_modified(modified());
@@ -110,10 +120,17 @@ bool ControlledSelectButton::modified() const {
 }
 
 bool ControlledSelectButton::disabled() const {
+    if (hidden()) {
+        return true;
+    }
     if (mIsDisabled) {
         return mIsDisabled();
     }
     return BaseControlledSelectButton::disabled();
+}
+
+bool ControlledSelectButton::hidden() const {
+    return mIsHidden && mIsHidden();
 }
 
 Rml::String ControlledSelectButton::format_value() {

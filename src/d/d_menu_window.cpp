@@ -28,6 +28,7 @@
 
 #if TARGET_PC
 #include "dusk/interp/frame_interpolation.h"
+#include "dusk/stereo.h"
 #endif
 
 class dDlst_MENU_CAPTURE_c : public dDlst_base_c {
@@ -95,6 +96,14 @@ public:
             GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_CLR_RGBA, GX_RGBA4, 0);
             GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_CLR_RGBA, GX_RGB8, 0);
 
+#if TARGET_PC
+            // The capture is a finished picture of the screen, each eye's own,
+            // with the scene's depth and any UI's HUD depth already in it. This
+            // quad draws under the 2D port's projection, whose HUD depth would
+            // be added on top: the frozen picture then sits apart from the live
+            // UI drawn over it (the map's warp confirmation shows both at once).
+            const dusk::stereo::ScopedStereoShift flat(0.0f);
+#endif
             GXBegin(GX_QUADS, GX_VTXFMT0, 4);
             GXPosition3s16(mDoGph_gInf_c::getMinX(), mDoGph_gInf_c::getMinY(), 0);
             GXTexCoord2s8(0, 0);

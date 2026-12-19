@@ -14,6 +14,9 @@
 #include "d/actor/d_a_boomerang.h"
 #include "d/actor/d_a_midna.h"
 #include "d/actor/d_a_spinner.h"
+#if TARGET_PC
+#include "dusk/stereo.h"
+#endif
 
 #if TARGET_PC
 #include "dusk/interp/samples.h"
@@ -417,6 +420,15 @@ void daPy_sightPacket_c::draw() {
     GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0, 0.0, 0.0, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GXLoadTexObj(&texObj, GX_TEXMAP0);
 #endif
+#if TARGET_PC
+    // Stereo: draw the reticle under a stereo shift for mPos's world depth, so
+    // it plants on the aimed surface instead of floating at HUD depth. The
+    // draw is the GXBegin/GXEnd strip below, issued right here with no
+    // projection load, so the scope -- to the end of this function -- covers
+    // just the reticle and restores the port's HUD shift afterwards.
+    const dusk::stereo::ScopedStereoShift anchorShift(
+        dusk::stereo::stereo_shift_for_world_pos(mPos));
+#endif
     GXLoadPosMtxImm(mProjMtx, GX_PNMTX0);
     GXSetCurrentMtx(0);
     GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR_NULL);
@@ -452,6 +464,8 @@ void daPy_sightPacket_c::draw() {
 
 void daPy_sightPacket_c::setSight(IF_DUSK(bool registerPacket)) {
     Vec proj;
+    // proj.x/y come from the centre camera, which both eyes share. The
+    // reticle's stereo depth is applied later inside draw(), as a stereo shift.
     mDoLib_project(&mPos, &proj);
 #if TARGET_PC
     auto& positions = dusk::interp::get<dusk::interp::Samples<cXyz>>(this);
